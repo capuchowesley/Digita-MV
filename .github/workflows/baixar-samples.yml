@@ -20,11 +20,13 @@ jobs:
         run: which ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - name: Baixar e converter
         run: node scripts/baixar-samples.js
+      - name: Atualizar a lista do modo offline
+        run: node scripts/gerar-lista-offline.js
       - name: Gravar no repositório
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add engines
+          git add engines offline-list.json
           git diff --cached --quiet && { echo "Nada mudou."; exit 0; }
           git commit -m "Sons dos instrumentos locais"
           git push
