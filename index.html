@@ -22,6 +22,7 @@ canvas{height:min(72dvh,calc(92vw*16/9));aspect-ratio:9/16;border-radius:10px;ba
 <option disabled>Órgão, sanfona, violão… (próximas partes)</option></select>
 <select id="voice"><option value="soprano">Soprano</option><option value="contralto">Contralto</option><option value="tenor">Tenor</option><option value="baixo">Baixo</option></select>
 <label>Hino nº <input id="num" type="number" min="1"></label></div>
+<div class="row" id="estw" style="display:none"><select id="est"><option value="normal">Arranjo normal (4 vozes)</option><option value="floreado">Arranjo floreado (envie o MXL floreado)</option></select></div>
 <div class="row"><button id="prev" disabled>▶ Prévia</button><button id="pause" disabled>⏸ Pausar</button><button id="stop" disabled>⏹ Parar</button><button id="rec" disabled>🎬 Gravar vídeo</button></div>
 <div id="info">Escolha o arquivo MXL (o nome do arquivo é o número do hino, ex.: 199.mxl).</div>
 <canvas id="cv" width="1080" height="1920"></canvas>
@@ -49,7 +50,7 @@ async function readXml(file){const b=await file.arrayBuffer();
  return new TextDecoder().decode(b)}
 const V=(nome,sel,val,badge)=>({nome,badge:badge||nome,eng:'engines/violino/index.html',sel,val,voice:'voiceSel',ids:'state.voiceIds'}),
  X=(nome,val,badge)=>({nome,badge,eng:'engines/sax/index.html',sel:'saxType',val,voice:'voiceSelect',ids:'state.voiceList.map(x=>x.track)'});
-const C=(nome,val,badge)=>({nome,badge,eng:'engines/clarinete/index.html',sel:'claType',val,voice:'voiceSelect',ids:'state.voiceList.map(x=>x.track)'});
+const C=(nome,val,badge)=>({nome,badge,eng:'engines/clarinete/index.html',sel:'claType',val,voice:'voiceSelect',vpre:'v',ids:'state.voiceList.map(x=>x.track)'});
 const T=(nome,val,badge)=>({nome,badge,eng:'engines/trompete/index.html',sel:'trumpetKey',val,voice:'voiceSel',ids:'state.voiceIds'});
 const U=(nome,badge,v,k)=>({nome,badge,eng:'engines/tuba/index.html',sets:[['tubaValves',v],['tubaKey',k]],voice:'voiceSel',ids:'state.voiceIds'});
 const F=(nome,val,badge)=>({nome,badge,eng:'engines/flauta/index.html',sel:'fluteType',val,voice:'voiceSel',ids:'[...new Set(state.src.notes.map(n=>n.track|0))].sort((a,b)=>a-b)'});
@@ -72,7 +73,7 @@ async function boot(inst){const I=INSTS[inst],key=I.eng;if(!fr||fr.dataset.k!==k
  try{Object.defineProperty(win,'devicePixelRatio',{value:K,configurable:true})}catch(e){}await sleep(700)}
  win.eval('PRO.ok=true');for(const [id,v] of (I.sets||[[I.sel,I.val]])){const sel=win.document.getElementById(id);sel.value=v;sel.dispatchEvent(new win.Event('change'))}}
 function setVoice(v,I){const ids=win.eval(I.ids),i=['soprano','contralto','tenor','baixo'].indexOf(v),sel=win.document.getElementById(I.voice);
- sel.value=ids.length>=4?String(ids[i]):'all';sel.dispatchEvent(new win.Event('change'))}
+ sel.value=ids.length>=4?(I.vpre||'')+ids[i]:'all';sel.dispatchEvent(new win.Event('change'))}
 /* quadro = partitura dinâmica + instrumento do app original, montados em 1080x1920 */
 function motor(){const d=win.document,bg=c.createLinearGradient(0,0,0,1920);bg.addColorStop(0,'#130d09');bg.addColorStop(1,'#22150d');c.fillStyle=bg;c.fillRect(0,0,1080,1920);
  const host=d.getElementById('liveScore');
@@ -125,14 +126,15 @@ let RUN=0,PU=0;
 function ui(on,rec){$('stop').disabled=!on;$('pause').disabled=!on||rec;$('pause').textContent='⏸ Pausar';PU=0}
 function parar(msg){RUN++;PU=0;try{win&&win.eval('stopPlayback()')}catch(e){}const rc=S&&S.rec;S=null;ui(false);$('info').textContent=msg||(rc?'Gravação cancelada (o vídeo não foi salvo).':'Parado.')}
 async function go(gravar){if(!H)return;const my=++RUN;try{win&&win.eval('stopPlayback()')}catch(e){}S=null;
- const inst=$('inst').value,vz=$('voice').value,n=+$('num').value||0;let rec=null,ch=[],tRec=0;
+ let inst=$('inst').value;const vz=$('voice').value,n=+$('num').value||0,flor=$('est').value==='floreado'&&inst.startsWith('cla-');if(flor&&/cla-(alto|baixo|contra)/.test(inst))inst='cla-sib';let rec=null,ch=[],tRec=0;
  const abort=()=>{if(rec){rec.ondataavailable=null;try{rec.stop()}catch(e){}rec=null}};
  ui(true,gravar);$('info').textContent='Carregando o motor do instrumento…';
- try{await boot(inst);if(my!==RUN)return;await loadScore();if(my!==RUN)return;win.eval('PRO.ok=true');setVoice(vz,INSTS[inst]);win.eval('resizeCanvases();drawScene()');await sleep(600);if(my!==RUN)return;
+ try{await boot(inst);if(my!==RUN)return;if(inst.startsWith('cla-')){win.eval("setEstilo('"+(flor?'floreado':'normal')+"',false)");if(flor)win.eval('state.flPending=true')}
+  await loadScore();if(my!==RUN)return;win.eval('PRO.ok=true');if(!flor)setVoice(vz,INSTS[inst]);win.eval('resizeCanvases();drawScene()');await sleep(600);if(my!==RUN)return;
   if(gravar){const W=win,dest=W.Tone.getContext().rawContext.createMediaStreamDestination();W.Tone.connect(W.Tone.getDestination(),dest);
    const ms=cv.captureStream(CFG.fps);dest.stream.getAudioTracks().forEach(k=>ms.addTrack(k));const mime=pickMime();
    rec=new MediaRecorder(ms,mime?{mimeType:mime,videoBitsPerSecond:9e6,audioBitsPerSecond:160000}:undefined);rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.start(1000);tRec=performance.now()}
-  S={ins:INSTS[inst],vz:vz[0].toUpperCase()+vz.slice(1),n,t0:performance.now(),total:1e9,rec:gravar};$('info').textContent=gravar?'Gravando… mantenha esta tela aberta. (⏹ Parar cancela a gravação)':'Tocando a prévia…';
+  S={ins:flor?{...INSTS[inst],nome:INSTS[inst].nome+' Floreado',badge:INSTS[inst].badge+' · floreado'}:INSTS[inst],vz:flor?'Soprano e baixo':vz[0].toUpperCase()+vz.slice(1),n,t0:performance.now(),total:1e9,rec:gravar};$('info').textContent=gravar?'Gravando… mantenha esta tela aberta. (⏹ Parar cancela a gravação)':'Tocando a prévia…';
   await win.eval('startPlayback()');if(my!==RUN){abort();return}const me=S;
   await new Promise(r=>{const iv=setInterval(()=>{if(my!==RUN){clearInterval(iv);return r()}const t=(performance.now()-me.t0)/1000;
    if(me.total>1e8&&t>2&&performance.now()>PU&&!win.eval('state.isPlaying'))me.total=t;if(t>me.total+1+CFG.finalSeg){clearInterval(iv);r()}},200)});
@@ -140,12 +142,13 @@ async function go(gravar){if(!H)return;const my=++RUN;try{win&&win.eval('stopPla
   try{win.eval('stopPlayback()')}catch(e){}
   if(rec){await new Promise(r=>{rec.onstop=r;rec.stop()});const ext=/mp4/.test(rec.mimeType)?'mp4':'webm',a=document.createElement('a'),dur=(performance.now()-tRec)/1000;let b=new Blob(ch,{type:rec.mimeType.split(';')[0]});
    if(ext==='mp4')b=new Blob([fixMp4(new Uint8Array(await b.arrayBuffer()),dur)],{type:'video/mp4'});
-   a.href=URL.createObjectURL(b);a.download='Hino_'+String(n).padStart(3,'0')+'_'+INSTS[inst].nome.replace(/ /g,'')+'_'+vz+'.'+ext;a.click();$('info').textContent='Vídeo salvo: '+a.download+(ext==='webm'?' (este aparelho gravou em WebM; o TikTok pode não aceitar. Use o Chrome ou o Safari atualizado.)':'')}else $('info').textContent='Prévia terminada.'}
+   a.href=URL.createObjectURL(b);a.download='Hino_'+String(n).padStart(3,'0')+'_'+INSTS[inst].nome.replace(/ /g,'')+(flor?'_floreado':'_'+vz)+'.'+ext;a.click();$('info').textContent='Vídeo salvo: '+a.download+(ext==='webm'?' (este aparelho gravou em WebM; o TikTok pode não aceitar. Use o Chrome ou o Safari atualizado.)':'')}else $('info').textContent='Prévia terminada.'}
  catch(e){abort();if(my===RUN)$('info').textContent='Erro: '+e.message;console.error(e)}
  if(my===RUN){S=null;ui(false)}}
 $('stop').onclick=()=>parar();
 $('pause').onclick=()=>{if(!S||S.rec)return;if(!PU){PU=1e15;win.eval('pausePlayback()');$('pause').textContent='▶ Continuar'}else{PU=performance.now()+2000;win.eval('startPlayback()');$('pause').textContent='⏸ Pausar'}};
-$('inst').onchange=$('voice').onchange=()=>{if(S)parar('Parado. Troque o que quiser e toque ou grave de novo.')};
+const tog=()=>{$('estw').style.display=$('inst').value.startsWith('cla-')?'':'none'};
+$('inst').onchange=$('voice').onchange=$('est').onchange=()=>{tog();if(S)parar('Parado. Troque o que quiser e toque ou grave de novo.')};tog();
 $('prev').onclick=()=>go(false);
 $('rec').onclick=()=>{if(!window.MediaRecorder||!cv.captureStream)return alert('Use o Chrome ou o Safari atualizado.');go(true)};
 $('f').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const xml=await readXml(f),d=new DOMParser().parseFromString(xml,'text/xml'),m=/\d+/.exec(f.name);
