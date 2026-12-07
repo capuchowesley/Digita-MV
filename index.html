@@ -1,15 +1,21 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>DigitaHinos — Gerador de vídeos</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#120c08">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="DigitaHinos">
 <style>
 body{margin:0;background:#120c08;color:#f6ecd2;font:16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px}
 .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:min(560px,100%)}
 select,input,button{font:inherit;padding:10px;border-radius:10px;border:1px solid #6b4a2b;background:#2a1a0e;color:#f6ecd2}
 button{background:#b4531f;border:0;font-weight:700}button:disabled{opacity:.5}
 #num{width:90px}#info{font-size:14px;opacity:.85;text-align:center;min-height:20px}
-canvas{height:min(72dvh,calc(92vw*16/9));aspect-ratio:9/16;border-radius:10px;background:#000}
+#libm{position:fixed;inset:0;background:rgba(10,6,3,.96);z-index:20;display:flex;flex-direction:column;padding:12px;gap:8px}
+#libm[hidden]{display:none}#libl{flex:1;overflow:auto;list-style:none;margin:0;padding:0}#libl li{display:flex;gap:12px;padding:12px 8px;border-bottom:1px solid #3a2616;cursor:pointer}#libl b{color:#e8a04a;min-width:46px}
+#libq{width:100%;box-sizing:border-box}canvas{height:min(72dvh,calc(92vw*16/9));aspect-ratio:9/16;border-radius:10px;background:#000}
 </style></head><body>
-<div class="row"><input type="file" id="f" accept=".mxl,.musicxml,.xml"></div>
+<div class="row"><button id="lib" type="button">📖 Biblioteca de hinos</button><input type="file" id="f" accept=".mxl,.musicxml,.xml"></div>
+<div id="libm" hidden><div class="row"><input id="libq" type="search" placeholder="Número ou título…" autocomplete="off"><button id="libx" type="button">Fechar</button></div><ul id="libl"></ul></div>
 <div class="row">
 <select id="inst"><option value="violin">Violino</option><option value="viola">Viola</option><option value="cello">Violoncelo</option>
 <optgroup label="Sax"><option value="sax-sopr-reto">Sax Soprano reto · Si♭</option><option value="sax-sopr-c">Sax Soprano · Dó</option><option value="sax-alto">Sax Alto · Mi♭</option><option value="sax-tenor">Sax Tenor · Si♭</option><option value="sax-bari">Sax Barítono · Mi♭</option></optgroup>
@@ -27,6 +33,7 @@ canvas{height:min(72dvh,calc(92vw*16/9));aspect-ratio:9/16;border-radius:10px;ba
 <div class="row" id="dyn" style="display:none"></div>
 <div class="row" id="estw" style="display:none"><select id="est"><option value="normal">Arranjo normal (4 vozes)</option><option value="floreado">Arranjo floreado (envie o MXL floreado)</option></select></div>
 <div class="row"><button id="prev" disabled>▶ Prévia</button><button id="pause" disabled>⏸ Pausar</button><button id="stop" disabled>⏹ Parar</button><button id="rec" disabled>🎬 Gravar vídeo</button></div>
+<div class="row"><button id="off" type="button">📥 Baixar tudo para usar offline</button><button id="inst2" type="button" hidden>📲 Instalar o app</button></div>
 <div id="info">Escolha o arquivo MXL (o nome do arquivo é o número do hino, ex.: 199.mxl).</div>
 <canvas id="cv" width="1080" height="1920"></canvas>
 <script>
@@ -196,9 +203,28 @@ $('num').oninput=()=>{if(INSTS[$('inst').value].kind==='harp')$('prev').disabled
 $('inst').onchange=$('voice').onchange=$('est').onchange=()=>{tog();if(S)parar('Parado. Troque o que quiser e toque ou grave de novo.')};tog();
 $('prev').onclick=()=>go(false);
 $('rec').onclick=()=>{if(!window.MediaRecorder||!cv.captureStream)return alert('Use o Chrome ou o Safari atualizado.');go(true)};
-$('f').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const xml=await readXml(f),d=new DOMParser().parseFromString(xml,'text/xml'),m=/\d+/.exec(f.name);
+async function setFile(f){try{const xml=await readXml(f),d=new DOMParser().parseFromString(xml,'text/xml'),m=/\d+/.exec(f.name);
  H={buf:await f.arrayBuffer(),name:f.name,title:((d.querySelector('credit-words')||d.querySelector('movement-title,work-title')||{}).textContent||'Hino').trim()};
- $('num').value=m?+m[0]:'';$('info').textContent='Hino '+(m?+m[0]:'?')+' — '+H.title;$('prev').disabled=$('rec').disabled=false;if(INSTS[$('inst').value].dyn)prepDyn()}catch(x){H=null;$('info').textContent='Erro: '+x.message}};
+ $('num').value=m?+m[0]:'';$('info').textContent='Hino '+(m?+m[0]:'?')+' — '+H.title;$('prev').disabled=$('rec').disabled=false;if(INSTS[$('inst').value].dyn)prepDyn()}catch(x){H=null;$('info').textContent='Erro: '+x.message}}
+$('f').onchange=e=>{const f=e.target.files[0];if(f)setFile(f)};
+/* biblioteca de hinos dentro do app */
+let LIB=null;const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+function libRender(q){const f=norm(q||'').trim(),ul=$('libl');ul.innerHTML='';LIB.forEach(h=>{const num=String(h.n).padStart(3,'0');if(f&&num.indexOf(f)<0&&String(h.n)!==f&&norm(h.t).indexOf(f)<0)return;
+ const li=document.createElement('li'),b=document.createElement('b'),s=document.createElement('span');b.textContent=num;s.textContent=h.t;li.append(b,s);li.onclick=()=>libPick(h);ul.append(li)})}
+async function libPick(h){$('libm').hidden=true;$('num').value=h.n;
+ if(INSTS[$('inst').value].kind==='harp'){H=null;$('prev').disabled=$('rec').disabled=false;$('info').textContent='Hino '+h.n+' — '+h.t;return}
+ try{$('info').textContent='Carregando o hino '+h.n+'…';const r=await fetch('hinos/'+h.f);if(!r.ok)throw new Error('O hino '+h.n+' ainda não está na biblioteca. Envie o MXL dele pelo botão de arquivo.');
+  await setFile(new File([await r.blob()],h.f))}catch(e){$('info').textContent=e.message}}
+$('lib').onclick=async()=>{try{if(!LIB)LIB=await (await fetch('hinos/index.json')).json()}catch(e){$('info').textContent='Não consegui abrir a biblioteca.';return}
+ libRender('');$('libm').hidden=false;$('libq').value='';$('libq').focus()};
+$('libq').oninput=e=>libRender(e.target.value);$('libx').onclick=()=>{$('libm').hidden=true};
+/* PWA: instalar e usar offline */
+let ip=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ip=e;$('inst2').hidden=false});
+$('inst2').onclick=async()=>{if(ip){ip.prompt();await ip.userChoice;ip=null;$('inst2').hidden=true}};
+if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)){navigator.serviceWorker.register('sw.js').catch(()=>{});
+ navigator.serviceWorker.addEventListener('message',e=>{const d=e.data;if(d&&d.type==='cache-progress'){$('info').textContent=d.fim?'Pronto: '+(d.total-d.fail)+' arquivos guardados para usar offline'+(d.fail?' ('+d.fail+' não baixaram)':'')+'.':'Guardando para usar offline… '+d.done+'/'+d.total}})}
+$('off').onclick=async()=>{if(!('serviceWorker' in navigator)||!/^https?:/.test(location.protocol)){$('info').textContent='O modo offline só funciona no site publicado (GitHub Pages).';return}
+ const reg=await navigator.serviceWorker.ready;$('info').textContent='Guardando para usar offline…';reg.active.postMessage({type:'cache-all'})};
 new FontFace('Montserrat','url(montserrat-700.woff2)',{weight:'700'}).load().then(f=>document.fonts.add(f)).catch(()=>{});
 frame();
 </script></body></html>
