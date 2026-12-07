@@ -111,25 +111,36 @@ function pickMime(){for(const m of['video/mp4;codecs=avc1,mp4a.40.2','video/mp4'
 async function loadScore(){if(win.loadBuffer){await win.loadBuffer(H.buf.slice(0),H.name);return}
  win.eval('state.midiLoaded=false');win.loadMidiFile(new win.File([H.buf.slice(0)],H.name));
  for(let i=0;i<150&&!win.eval('state.midiLoaded');i++)await sleep(100);if(!win.eval('state.midiLoaded'))throw new Error('Não consegui carregar o hino neste instrumento.');await sleep(700)}
+/* grava a duração no cabeçalho do MP4 (o navegador grava sem ela e o TikTok lê só o cabeçalho) */
+function fixMp4(u8,sec){const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength),tp=(o)=>String.fromCharCode(u8[o],u8[o+1],u8[o+2],u8[o+3]);
+ const kids=(s,e)=>{const r=[];let o=s;while(o+8<=e){let sz=dv.getUint32(o),h=8;if(sz===1){sz=Number(dv.getBigUint64(o+8));h=16}else if(sz===0)sz=e-o;if(sz<h)break;r.push({t:tp(o+4),s:o,e:o+sz,b:o+h});o+=sz}return r};
+ const moov=kids(0,u8.length).find(x=>x.t==='moov');if(!moov)return u8;
+ let mvts=1000;const mvhd=kids(moov.b,moov.e).find(x=>x.t==='mvhd');
+ {const v=dv.getUint8(mvhd.b);mvts=v?dv.getUint32(mvhd.b+20):dv.getUint32(mvhd.b+12);v?dv.setBigUint64(mvhd.b+24,BigInt(Math.round(sec*mvts))):dv.setUint32(mvhd.b+16,Math.round(sec*mvts)>>>0)}
+ kids(moov.b,moov.e).filter(x=>x.t==='trak').forEach(tr=>{const k=kids(tr.b,tr.e),tk=k.find(x=>x.t==='tkhd'),md=k.find(x=>x.t==='mdia');
+  if(tk){const v=dv.getUint8(tk.b);v?dv.setBigUint64(tk.b+28,BigInt(Math.round(sec*mvts))):dv.setUint32(tk.b+20,Math.round(sec*mvts)>>>0)}
+  if(md){const h=kids(md.b,md.e).find(x=>x.t==='mdhd');if(h){const v=dv.getUint8(h.b),ts=v?dv.getUint32(h.b+20):dv.getUint32(h.b+12);v?dv.setBigUint64(h.b+24,BigInt(Math.round(sec*ts))):dv.setUint32(h.b+16,Math.round(sec*ts)>>>0)}}});
+ return u8}
 let RUN=0,PU=0;
 function ui(on,rec){$('stop').disabled=!on;$('pause').disabled=!on||rec;$('pause').textContent='⏸ Pausar';PU=0}
 function parar(msg){RUN++;PU=0;try{win&&win.eval('stopPlayback()')}catch(e){}const rc=S&&S.rec;S=null;ui(false);$('info').textContent=msg||(rc?'Gravação cancelada (o vídeo não foi salvo).':'Parado.')}
 async function go(gravar){if(!H)return;const my=++RUN;try{win&&win.eval('stopPlayback()')}catch(e){}S=null;
- const inst=$('inst').value,vz=$('voice').value,n=+$('num').value||0;let rec=null,ch=[];
+ const inst=$('inst').value,vz=$('voice').value,n=+$('num').value||0;let rec=null,ch=[],tRec=0;
  const abort=()=>{if(rec){rec.ondataavailable=null;try{rec.stop()}catch(e){}rec=null}};
  ui(true,gravar);$('info').textContent='Carregando o motor do instrumento…';
  try{await boot(inst);if(my!==RUN)return;await loadScore();if(my!==RUN)return;win.eval('PRO.ok=true');setVoice(vz,INSTS[inst]);win.eval('resizeCanvases();drawScene()');await sleep(600);if(my!==RUN)return;
   if(gravar){const W=win,dest=W.Tone.getContext().rawContext.createMediaStreamDestination();W.Tone.connect(W.Tone.getDestination(),dest);
    const ms=cv.captureStream(CFG.fps);dest.stream.getAudioTracks().forEach(k=>ms.addTrack(k));const mime=pickMime();
-   rec=new MediaRecorder(ms,mime?{mimeType:mime,videoBitsPerSecond:9e6,audioBitsPerSecond:160000}:undefined);rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.start(1000)}
+   rec=new MediaRecorder(ms,mime?{mimeType:mime,videoBitsPerSecond:9e6,audioBitsPerSecond:160000}:undefined);rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.start(1000);tRec=performance.now()}
   S={ins:INSTS[inst],vz:vz[0].toUpperCase()+vz.slice(1),n,t0:performance.now(),total:1e9,rec:gravar};$('info').textContent=gravar?'Gravando… mantenha esta tela aberta. (⏹ Parar cancela a gravação)':'Tocando a prévia…';
   await win.eval('startPlayback()');if(my!==RUN){abort();return}const me=S;
   await new Promise(r=>{const iv=setInterval(()=>{if(my!==RUN){clearInterval(iv);return r()}const t=(performance.now()-me.t0)/1000;
    if(me.total>1e8&&t>2&&performance.now()>PU&&!win.eval('state.isPlaying'))me.total=t;if(t>me.total+1+CFG.finalSeg){clearInterval(iv);r()}},200)});
   if(my!==RUN){abort();return}
   try{win.eval('stopPlayback()')}catch(e){}
-  if(rec){await new Promise(r=>{rec.onstop=r;rec.stop()});const ext=/mp4/.test(rec.mimeType)?'mp4':'webm',b=new Blob(ch,{type:rec.mimeType.split(';')[0]}),a=document.createElement('a');
-   a.href=URL.createObjectURL(b);a.download='Hino_'+String(n).padStart(3,'0')+'_'+INSTS[inst].nome.replace(/ /g,'')+'_'+vz+'.'+ext;a.click();$('info').textContent='Vídeo salvo: '+a.download}else $('info').textContent='Prévia terminada.'}
+  if(rec){await new Promise(r=>{rec.onstop=r;rec.stop()});const ext=/mp4/.test(rec.mimeType)?'mp4':'webm',a=document.createElement('a'),dur=(performance.now()-tRec)/1000;let b=new Blob(ch,{type:rec.mimeType.split(';')[0]});
+   if(ext==='mp4')b=new Blob([fixMp4(new Uint8Array(await b.arrayBuffer()),dur)],{type:'video/mp4'});
+   a.href=URL.createObjectURL(b);a.download='Hino_'+String(n).padStart(3,'0')+'_'+INSTS[inst].nome.replace(/ /g,'')+'_'+vz+'.'+ext;a.click();$('info').textContent='Vídeo salvo: '+a.download+(ext==='webm'?' (este aparelho gravou em WebM; o TikTok pode não aceitar. Use o Chrome ou o Safari atualizado.)':'')}else $('info').textContent='Prévia terminada.'}
  catch(e){abort();if(my===RUN)$('info').textContent='Erro: '+e.message;console.error(e)}
  if(my===RUN){S=null;ui(false)}}
 $('stop').onclick=()=>parar();
