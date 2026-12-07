@@ -20,7 +20,7 @@ canvas{height:min(72dvh,calc(92vw*16/9));aspect-ratio:9/16;border-radius:10px;ba
 <optgroup label="Gaita"><option value="gaita-c">Gaita em Dó</option><option value="gaita-g">Gaita em Sol</option></optgroup>
 <optgroup label="Flauta doce"><option value="rec-soprano">Soprano · Dó</option><option value="rec-alto">Alto · Fá</option><option value="rec-tenor">Tenor · Dó</option><option value="rec-baixo">Baixo · Fá</option></optgroup>
 <optgroup label="Cordas dedilhadas"><option value="violao">Violão</option><option value="ukulele">Ukulele</option><option value="viola-caipira">Viola caipira</option></optgroup>
-<option disabled>Órgão e sanfona (próximas partes)</option></select>
+<optgroup label="Teclas e fole"><option value="orgao">Órgão</option><option value="sanfona">Sanfona</option></optgroup></select>
 <select id="voice"><option value="soprano">Soprano</option><option value="contralto">Contralto</option><option value="tenor">Tenor</option><option value="baixo">Baixo</option></select>
 <label>Hino nº <input id="num" type="number" min="1"></label></div>
 <div class="row" id="dyn" style="display:none"></div>
@@ -68,14 +68,15 @@ const INSTS={violin:V('Violino','instrSel','violin'),viola:V('Viola','instrSel',
  'flauta':F('Flauta','flauta','Flauta transversal · Dó'),'flautim':F('Flautim','flautim','Flautim · Dó'),'flauta-alto':F('Flauta Alto','alto','Flauta alto · Sol'),
  'gaita-c':G('Gaita Dó','C','Gaita em Dó'),'gaita-g':G('Gaita Sol','G','Gaita em Sol'),
  'rec-soprano':R('Flauta Doce Soprano','soprano','Flauta doce soprano · Dó'),'rec-alto':R('Flauta Doce Alto','alto','Flauta doce alto · Fá'),'rec-tenor':R('Flauta Doce Tenor','tenor','Flauta doce tenor · Dó'),'rec-baixo':R('Flauta Doce Baixo','baixo','Flauta doce baixo · Fá'),
- 'violao':D('Violão','engines/violao/index.html'),'ukulele':D('Ukulele','engines/ukulele/index.html'),'viola-caipira':D('Viola Caipira','engines/violacaipira/index.html')};
+ 'violao':D('Violão','engines/violao/index.html'),'ukulele':D('Ukulele','engines/ukulele/index.html'),'viola-caipira':D('Viola Caipira','engines/violacaipira/index.html'),
+ 'orgao':{...D('Órgão','engines/orgao/index.html'),all:true},'sanfona':{...D('Sanfona','engines/sanfona/index.html'),all:true}};
 const $=id=>document.getElementById(id),cv=$('cv'),c=cv.getContext('2d'),K=2,SF='700 {s}px Montserrat,"Segoe UI",Arial,sans-serif',sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let H=null,S=null,fr=null,win=null,sImg=null,sBusy=false;
-async function boot(inst){const I=INSTS[inst],key=I.eng;if(!fr||fr.dataset.k!==key){if(fr)fr.remove();
+let H=null,S=null,fr=null,win=null,sImg=null,sBusy=false,curI=null;
+async function boot(inst){const I=INSTS[inst],key=I.eng;curI=I;if(!fr||fr.dataset.k!==key){if(fr)fr.remove();
  fr=document.createElement('iframe');fr.dataset.k=key;fr.style.cssText='position:fixed;left:0;top:0;width:540px;height:960px;border:0;opacity:0;pointer-events:none;z-index:-1';
  await new Promise(r=>{fr.onload=r;fr.src=key;document.body.append(fr)});win=fr.contentWindow;
  try{Object.defineProperty(win,'devicePixelRatio',{value:K,configurable:true})}catch(e){}await sleep(700)}
- win.eval('PRO.ok=true');for(const [id,v] of (I.sets||[[I.sel,I.val]])){const sel=win.document.getElementById(id);sel.value=v;sel.dispatchEvent(new win.Event('change'))}}
+ try{win.eval('PRO.ok=true')}catch(e){};for(const [id,v] of (I.sets||[[I.sel,I.val]])){const sel=win.document.getElementById(id);sel.value=v;sel.dispatchEvent(new win.Event('change'))}}
 function setVoice(v,I){const ids=win.eval(I.ids),i=['soprano','contralto','tenor','baixo'].indexOf(v),sel=win.document.getElementById(I.voice);
  sel.value=ids.length>=4?(I.vpre||'')+ids[i]:'all';sel.dispatchEvent(new win.Event('change'))}
 /* quadro = partitura dinâmica + instrumento do app original, montados em 1080x1920 */
@@ -87,7 +88,8 @@ function motor(){const d=win.document,bg=c.createLinearGradient(0,0,0,1920);bg.a
    if(!cl.getAttribute('xmlns'))cl.setAttribute('xmlns','http://www.w3.org/2000/svg');const u=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(cl)],{type:'image/svg+xml;charset=utf-8'})),im=new Image();
    im.onload=()=>{sImg={im,x:q.left*K,y:q.top*K,w:q.width*K,h:q.height*K};URL.revokeObjectURL(u);sBusy=false};im.onerror=()=>{URL.revokeObjectURL(u);sBusy=false};im.src=u}
   if(sImg)c.drawImage(sImg.im,sImg.x,sImg.y,sImg.w,sImg.h);c.restore()}
- const pc=d.getElementById('pianoCanvas');if(pc&&pc.width){const r=pc.getBoundingClientRect();c.drawImage(pc,r.left*K,r.top*K,r.width*K,r.height*K)}}
+ const list=curI&&curI.all?[...d.querySelectorAll('canvas')]:[d.getElementById('pianoCanvas')];
+ list.forEach(pc=>{if(!pc||!pc.width)return;const r=pc.getBoundingClientRect();if(r.width<8||r.height<8||!pc.offsetParent)return;const cs=win.getComputedStyle(pc);if(cs.visibility==='hidden'||cs.opacity==='0')return;c.drawImage(pc,r.left*K,r.top*K,r.width*K,r.height*K)})}
 function titulo(t){const D=CFG.tituloSeg;if(t<0||t>D+.6)return;const L=CFG.titulo(S.n,S.ins.nome),n=L.length,out=ease((t-D)/.45),inn=ease(t/.3),fs=74,bh=82,pt=85,bx=122,top=790;
  c.save();c.font=SF.replace('{s}',fs);const ws=L.map(q=>c.measureText(q).width+32),sw=16;
  c.save();c.globalAlpha=inn*(1-out);c.translate(-(1-inn)*50-out*80,0);c.strokeStyle='#e10600';c.lineWidth=sw;
@@ -127,7 +129,7 @@ function fixMp4(u8,sec){const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLen
   if(md){const h=kids(md.b,md.e).find(x=>x.t==='mdhd');if(h){const v=dv.getUint8(h.b),ts=v?dv.getUint32(h.b+20):dv.getUint32(h.b+12);v?dv.setBigUint64(h.b+24,BigInt(Math.round(sec*ts))):dv.setUint32(h.b+16,Math.round(sec*ts)>>>0)}}});
  return u8}
 /* opções próprias dos apps de corda (voz, tom, harmonia, estilo, timbre, afinação): lidas do app original */
-const DYNIDS=[['modeSel','Voz'],['keySel','Tom'],['harmSel','Harmonia'],['styleSel','Estilo'],['vgType','Tipo'],['vgTun','Afinação']];let DYN={},prepRun=0;
+const DYNIDS=[['modeSel','Voz'],['instSelect','Som'],['keySel','Tom'],['harmSel','Harmonia'],['styleSel','Estilo'],['vgType','Tipo'],['vgTun','Afinação']];let DYN={},prepRun=0;
 function applyDyn(id){const es=win&&win.document.getElementById(id);if(!es||DYN[id]==null)return;es.value=DYN[id];es.dispatchEvent(new win.Event('change'))}
 function buildDyn(){const box=$('dyn');box.innerHTML='';DYN={};if(!win)return;
  for(const [id,lb] of DYNIDS){const es=win.document.getElementById(id);if(!es||!es.options.length)continue;
@@ -146,7 +148,7 @@ async function go(gravar){if(!H)return;const my=++RUN;try{win&&win.eval('stopPla
  const abort=()=>{if(rec){rec.ondataavailable=null;try{rec.stop()}catch(e){}rec=null}};
  ui(true,gravar);$('info').textContent='Carregando o motor do instrumento…';
  try{await boot(inst);if(my!==RUN)return;if(inst.startsWith('cla-')){win.eval("setEstilo('"+(flor?'floreado':'normal')+"',false)");if(flor)win.eval('state.flPending=true')}
-  await loadScore();if(my!==RUN)return;win.eval('PRO.ok=true');if(dyn){for(const id of Object.keys(DYN))applyDyn(id)}else if(!flor)setVoice(vz,INSTS[inst]);win.eval('resizeCanvases();drawScene()');await sleep(600);if(my!==RUN)return;
+  await loadScore();if(my!==RUN)return;try{win.eval('PRO.ok=true')}catch(e){};if(dyn){for(const id of Object.keys(DYN))applyDyn(id)}else if(!flor)setVoice(vz,INSTS[inst]);win.eval('resizeCanvases();drawScene()');await sleep(600);if(my!==RUN)return;
   if(gravar){const W=win,dest=W.Tone.getContext().rawContext.createMediaStreamDestination();W.Tone.connect(W.Tone.getDestination(),dest);
    const ms=cv.captureStream(CFG.fps);dest.stream.getAudioTracks().forEach(k=>ms.addTrack(k));const mime=pickMime();
    rec=new MediaRecorder(ms,mime?{mimeType:mime,videoBitsPerSecond:9e6,audioBitsPerSecond:160000}:undefined);rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.start(1000);tRec=performance.now()}
