@@ -1,1 +1,30 @@
+name: Baixar sons dos instrumentos (rodar 1 vez)
 
+# Baixa os sons que faltam (lista em scripts/baixar-samples.js), converte para mono/MP3 leve
+# e grava em engines/<instrumento>/samples/. Depois disso o app toca sem depender da internet.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Garantir ffmpeg
+        run: which ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Baixar e converter
+        run: node scripts/baixar-samples.js
+      - name: Gravar no repositório
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add engines
+          git diff --cached --quiet && { echo "Nada mudou."; exit 0; }
+          git commit -m "Sons dos instrumentos locais"
+          git push
