@@ -1,8 +1,6 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>DigitaHinos — Gerador de vídeos</title>
-<script src="vendor/Tone.js"></script>
-<script>window.Tone||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"><\/script>')</script>
 <style>
 body{margin:0;background:#120c08;color:#f6ecd2;font:16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px}
 .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:min(560px,100%)}
@@ -29,14 +27,8 @@ const CFG={
  marca:'@digitahinos',
  finalTitulo:['Quer o aplicativo','ou o Hinário em PDF?'],finalTexto:'Chame no DM!',finalSeg:5,
  fps:30,bpmPadrao:80};
-const INS={violin:{nome:'Violino',open:[55,62,69,76],nomes:'GDAE',lo:55,clef:'treble'},
- viola:{nome:'Viola',open:[48,55,62,69],nomes:'CGDA',lo:48,clef:'alto'},
- cello:{nome:'Violoncelo',open:[36,43,50,57],nomes:'CGDA',lo:36,clef:'bass'}};
-const REF={treble:30,alto:24,bass:18}; // índice diatônico da linha de baixo
-const SF='700 {s}px Montserrat,"Segoe UI",Arial,sans-serif';
-const $=id=>document.getElementById(id),cv=$('cv'),c=cv.getContext('2d');
-let H=null,S=null; // H = hino carregado; S = reprodução em andamento
-/* ---------- leitura do MXL ---------- */
+const ease=x=>1-Math.pow(1-Math.max(0,Math.min(1,x)),3),back=x=>{x=Math.max(0,Math.min(1,x));const k=1.70158;return 1+(k+1)*Math.pow(x-1,3)+k*Math.pow(x-1,2)};
+function rr(x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r)}
 async function inflate(d){return new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}
 async function unzip(buf){const dv=new DataView(buf),u=new Uint8Array(buf);let e=u.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;
  if(e<0)throw new Error('Arquivo MXL inválido');const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const o={};
@@ -48,64 +40,26 @@ async function readXml(file){const b=await file.arrayBuffer();
   const cont=z['META-INF/container.xml'];if(cont){const m=/full-path="([^"]+)"/.exec(new TextDecoder().decode(cont));if(m&&z[m[1]])k=m[1]}
   return new TextDecoder().decode(z[k])}
  return new TextDecoder().decode(b)}
-const ST={C:0,D:2,E:4,F:5,G:7,A:9,B:11},SI='CDEFGAB';
-function parse(xml){const d=new DOMParser().parseFromString(xml,'text/xml');
- const title=(d.querySelector('credit-words')||d.querySelector('movement-title,work-title')||{}).textContent||'Hino';
- const tp=d.querySelector('sound[tempo]'),bpm=tp?+tp.getAttribute('tempo'):CFG.bpmPadrao;
- const fifths=+((d.querySelector('fifths')||{}).textContent||0);
- const parts=[...d.querySelectorAll('part')].map(p=>{const ev=[];let div=1,pos=0,cur=0,last=0;
-  p.querySelectorAll('measure').forEach(me=>{cur=pos;let mx=cur;
-   [...me.children].forEach(x=>{const g=t=>{const e=x.querySelector(t);return e?e.textContent:null};
-    if(x.tagName==='attributes'){const dv=g('divisions');if(dv)div=+dv}
-    else if(x.tagName==='backup')cur-=+g('duration');
-    else if(x.tagName==='forward')cur+=+g('duration');
-    else if(x.tagName==='note'&&g('duration')!==null&&!x.querySelector('grace')){
-     const du=+g('duration'),ch=!!x.querySelector('chord'),on=ch?last:cur;
-     if(!ch){last=cur;cur+=du}
-     const pi=x.querySelector('pitch');
-     if(pi){const step=pi.querySelector('step').textContent,al=+((pi.querySelector('alter')||{}).textContent||0),oc=+pi.querySelector('octave').textContent;
-      const m=(oc+1)*12+ST[step]+al,t=on/div,dd=du/div,stop=x.querySelector('tie[type="stop"]');
-      const pv=stop&&ev.slice().reverse().find(q=>q.m===m&&Math.abs(q.t+q.d-t)<1e-3);
-      if(pv)pv.d+=dd;else ev.push({t,d:dd,m,step,al,oc})}}
-    mx=Math.max(mx,cur)});pos=mx});return ev});
- if(!parts.length||!parts[0].length)throw new Error('Não encontrei notas neste arquivo.');
- return{title:title.trim(),bpm,fifths,parts}}
-function voiceLine(parts,v){const pi=Math.min(v==='tenor'||v==='baixo'?1:0,parts.length-1),up=v==='soprano'||v==='tenor',g=new Map();
- parts[pi].forEach(e=>{const k=e.t.toFixed(3);if(!g.has(k))g.set(k,[]);g.get(k).push(e)});
- return[...g.values()].map(a=>a.sort((x,y)=>x.m-y.m)[up?a.length-1:0]).sort((a,b)=>a.t-b.t).map(e=>({...e}))}
-function fit(line,ins){return line.map(e=>{while(e.m<ins.lo){e.m+=12;e.oc++}
- let s=ins.open.length-1;while(s>0&&ins.open[s]>e.m)s--;const dd=e.m-ins.open[s];e.s=s;e.dd=dd;e.f=dd?Math.min(4,Math.ceil(dd/2)):0;return e})}
-/* ---------- desenho ---------- */
-const ease=x=>1-Math.pow(1-Math.max(0,Math.min(1,x)),3),back=x=>{x=Math.max(0,Math.min(1,x));const k=1.70158;return 1+(k+1)*Math.pow(x-1,3)+k*Math.pow(x-1,2)};
-function rr(x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r)}
-function staff(t){const ins=S.ins,B=Math.max(0,t)/S.spb,yb=345,gap=24,x0=170,wd=850,span=9;
- rr(22,175,1036,250,40);c.fillStyle='#f4ead2';c.fill();c.save();rr(22,175,1036,250,40);c.clip();
- c.strokeStyle='#333';c.lineWidth=2;for(let i=0;i<5;i++){c.beginPath();c.moveTo(60,yb-i*gap);c.lineTo(1020,yb-i*gap);c.stroke()}
- c.fillStyle='#333';c.font='italic 28px Georgia,serif';c.textAlign='center';c.fillText({treble:'Sol',alto:'Dó',bass:'Fá'}[ins.clef],110,yb-40);
- c.font='13px sans-serif';c.fillText('dedos',110,yb+78);
- const ka={},sh=H.fifths>0;for(let i=0;i<Math.abs(H.fifths);i++)ka[(sh?'FCGDAEB':'BEADGCF')[i]]=sh?1:-1;
- const X=tt=>x0+(tt-(B-1))/span*wd;
- S.line.forEach(e=>{const x=X(e.t);if(x<150||x>1030)return;const idx=e.oc*7+SI.indexOf(e.step),y=yb-(idx-REF[ins.clef])*gap/2,on=B>=e.t&&B<e.t+e.d;
-  c.strokeStyle='#333';
-  for(let ly=yb+gap;ly<=y+1;ly+=gap){c.beginPath();c.moveTo(x-20,ly);c.lineTo(x+20,ly);c.stroke()}
-  for(let ly=yb-5*gap;ly>=y-1;ly-=gap){c.beginPath();c.moveTo(x-20,ly);c.lineTo(x+20,ly);c.stroke()}
-  c.fillStyle=on?'#d9530f':'#1a1a1a';c.strokeStyle=c.fillStyle;c.lineWidth=3;c.beginPath();c.ellipse(x,y,13,10,-.3,0,7);
-  if(e.d>=2){c.stroke()}else c.fill();
-  if(e.d<4){const dn=idx>REF[ins.clef]+4;c.beginPath();c.moveTo(x+(dn?-12:12),y);c.lineTo(x+(dn?-12:12),y+(dn?62:-62));c.stroke()}
-  if([.75,1.5,3].some(q=>Math.abs(e.d-q)<.01)){c.beginPath();c.arc(x+22,y,3,0,7);c.fill()}
-  if((e.al||0)!==(ka[e.step]||0)){c.font='26px serif';c.textAlign='right';c.fillText(e.al>0?'♯':e.al<0?'♭':'♮',x-18,y+9)}
-  c.font='bold 22px sans-serif';c.textAlign='center';c.fillStyle=on?'#d9530f':'#333';c.fillText(e.f,x,yb+78)});
- const px=X(B);c.strokeStyle='#d9530f';c.lineWidth=4;c.beginPath();c.moveTo(px,215);c.lineTo(px,410);c.stroke();c.restore()}
-function neck(t){const ins=S.ins,B=Math.max(0,t)/S.spb,cur=S.line.find(e=>B>=e.t&&B<e.t+e.d);
- const nx=[450,515,580,645],nut=700,row=58;
- const g=c.createLinearGradient(0,nut,0,nut+row*14);g.addColorStop(0,'#2a1608');g.addColorStop(1,'#120a04');
- c.fillStyle=g;c.fillRect(410,nut,275,row*14);c.fillStyle='#caa46a';c.fillRect(410,nut-8,275,8);
- c.strokeStyle='rgba(255,255,255,.12)';c.lineWidth=2;for(let i=1;i<=14;i++){c.beginPath();c.moveTo(410,nut+i*row);c.lineTo(685,nut+i*row);c.stroke()}
- c.strokeStyle='#e8dcc0';nx.forEach((x,i)=>{c.lineWidth=2+(3-i)*.6;c.beginPath();c.moveTo(x,nut-60);c.lineTo(x,nut+row*14);c.stroke()});
- c.fillStyle='#f6ecd2';c.font='bold 26px Montserrat,sans-serif';c.textAlign='center';nx.forEach((x,i)=>c.fillText(ins.nomes[i],x,nut-72));
- if(cur){const x=nx[cur.s],y=cur.dd?nut+(cur.dd-.5)*row:nut-30;
-  c.fillStyle='#d9530f';c.beginPath();c.arc(x,y,cur.dd?25:20,0,7);c.fill();
-  if(cur.dd){c.fillStyle='#fff';c.font='bold 30px Montserrat,sans-serif';c.textBaseline='middle';c.fillText(cur.f,x,y+2);c.textBaseline='alphabetic'}}}
+const NAMES={violin:'Violino',viola:'Viola',cello:'Violoncelo'},ENG={violin:'engines/violino/index.html',viola:'engines/violino/index.html',cello:'engines/violino/index.html'};
+const $=id=>document.getElementById(id),cv=$('cv'),c=cv.getContext('2d'),K=2,SF='700 {s}px Montserrat,"Segoe UI",Arial,sans-serif',sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let H=null,S=null,fr=null,win=null,sImg=null,sBusy=false;
+async function boot(inst){const key=ENG[inst];if(!fr||fr.dataset.k!==key){if(fr)fr.remove();
+ fr=document.createElement('iframe');fr.dataset.k=key;fr.style.cssText='position:fixed;left:0;top:0;width:540px;height:960px;border:0;opacity:0;pointer-events:none;z-index:-1';
+ await new Promise(r=>{fr.onload=r;fr.src=key;document.body.append(fr)});win=fr.contentWindow;
+ try{Object.defineProperty(win,'devicePixelRatio',{value:K,configurable:true})}catch(e){}await sleep(700)}
+ win.eval('PRO.ok=true');const sel=win.document.getElementById('instrSel');sel.value=inst;sel.dispatchEvent(new win.Event('change'))}
+function setVoice(v){const ids=win.eval('state.voiceIds'),i=['soprano','contralto','tenor','baixo'].indexOf(v),sel=win.document.getElementById('voiceSel');
+ sel.value=ids.length>=4?String(ids[i]):'all';sel.dispatchEvent(new win.Event('change'))}
+/* quadro = partitura dinâmica + instrumento do app original, montados em 1080x1920 */
+function motor(){const d=win.document,bg=c.createLinearGradient(0,0,0,1920);bg.addColorStop(0,'#130d09');bg.addColorStop(1,'#22150d');c.fillStyle=bg;c.fillRect(0,0,1080,1920);
+ const host=d.getElementById('liveScore');
+ if(host&&host.style.display!=='none'&&host.firstChild){const p=host.firstChild.getBoundingClientRect(),svg=host.querySelector('svg');
+  c.save();rr(p.left*K,p.top*K,p.width*K,p.height*K,24);c.fillStyle='#fff';c.fill();c.clip();
+  if(svg&&!sBusy){sBusy=true;const q=svg.getBoundingClientRect(),cl=svg.cloneNode(true);cl.setAttribute('width',q.width*K);cl.setAttribute('height',q.height*K);cl.style.width=q.width*K+'px';cl.style.height=q.height*K+'px';
+   if(!cl.getAttribute('xmlns'))cl.setAttribute('xmlns','http://www.w3.org/2000/svg');const u=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(cl)],{type:'image/svg+xml;charset=utf-8'})),im=new Image();
+   im.onload=()=>{sImg={im,x:q.left*K,y:q.top*K,w:q.width*K,h:q.height*K};URL.revokeObjectURL(u);sBusy=false};im.onerror=()=>{URL.revokeObjectURL(u);sBusy=false};im.src=u}
+  if(sImg)c.drawImage(sImg.im,sImg.x,sImg.y,sImg.w,sImg.h);c.restore()}
+ const pc=d.getElementById('pianoCanvas');if(pc&&pc.width){const r=pc.getBoundingClientRect();c.drawImage(pc,r.left*K,r.top*K,r.width*K,r.height*K)}}
 function titulo(t){const D=CFG.tituloSeg;if(t<0||t>D+.6)return;const L=CFG.titulo(S.n,S.ins.nome),n=L.length,out=ease((t-D)/.45),inn=ease(t/.3),fs=74,bh=82,pt=85,bx=122,top=790;
  c.save();c.font=SF.replace('{s}',fs);const ws=L.map(q=>c.measureText(q).width+32),sw=16;
  c.save();c.globalAlpha=inn*(1-out);c.translate(-(1-inn)*50-out*80,0);c.strokeStyle='#e10600';c.lineWidth=sw;
@@ -122,41 +76,36 @@ function final(t){const p=ease(t/.6);c.fillStyle='rgba(20,12,6,'+.9*p+')';c.fill
  c.fillStyle='#3a2713';c.textAlign='center';c.font=SF.replace('{s}',58);CFG.finalTitulo.forEach((q,i)=>c.fillText(q,560,800+i*80));
  const bp=1+.03*Math.sin(t*5);c.translate(540,1060);c.scale(bp,bp);rr(-340,-60,680,120,60);c.fillStyle='#e10600';c.fill();
  c.fillStyle='#fff';c.font=SF.replace('{s}',50);c.textBaseline='middle';c.fillText('👆 '+CFG.finalTexto,0,4);c.restore()}
-function frame(){const t=S?S.clock():-1;const g=c.createRadialGradient(540,1100,100,540,1100,1500);g.addColorStop(0,'#2a1a10');g.addColorStop(1,'#0a0605');
- c.fillStyle=g;c.fillRect(0,0,1080,1920);
- if(S){staff(t);neck(t);
-  c.strokeStyle='#e8a04a';c.lineWidth=3;rr(648,475,402,105,26);c.stroke();c.fillStyle='#f6ecd2';c.font=SF.replace('{s}',38);c.textAlign='center';c.textBaseline='middle';
+
+function frame(){if(win){try{motor()}catch(e){}}else{c.fillStyle='#130d09';c.fillRect(0,0,1080,1920)}
+ if(S){const t=(performance.now()-S.t0)/1000;c.strokeStyle='#e8a04a';c.lineWidth=3;rr(648,475,402,105,26);c.stroke();c.fillStyle='#f6ecd2';c.font=SF.replace('{s}',38);c.textAlign='center';c.textBaseline='middle';
   c.fillText(S.ins.nome+' · '+S.vz,849,528);c.textBaseline='alphabetic';
   if(t<S.total+1){titulo(t);cta(t)}
   c.fillStyle='rgba(246,236,210,.75)';c.font=SF.replace('{s}',34);c.textAlign='center';c.fillText(CFG.marca,540,1860);
   if(t>S.total+1)final(t-S.total-1)}
  requestAnimationFrame(frame)}
-/* ---------- reprodução e gravação ---------- */
-let synth=null,master=null;
-function audio(){if(synth)return;master=new Tone.Gain(.9).toDestination();const vib=new Tone.Vibrato(5.2,.07).connect(master),fl=new Tone.Filter(2600,'lowpass').connect(vib);
- synth=new Tone.PolySynth(Tone.Synth,{oscillator:{type:'sawtooth'},envelope:{attack:.06,decay:.1,sustain:.8,release:.3},volume:-12}).connect(fl)}
 function pickMime(){for(const m of['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'])if(MediaRecorder.isTypeSupported(m))return m;return''}
-async function go(gravar){if(!H)return;await Tone.start();audio();if(S&&S.stop)S.stop();
- const ins=INS[$('inst').value],vz=$('voice').value,n=+$('num').value||0,spb=60/H.bpm;
- const line=fit(voiceLine(H.parts,vz),ins);line.forEach(e=>e.t+=.8/spb);
- const total=Math.max(...line.map(e=>e.t+e.d))*spb+.5,start=Tone.now()+.5;
- const st={ins,vz:vz[0].toUpperCase()+vz.slice(1),n,spb,line,total,clock:()=>Tone.now()-start,stop:null};S=st;
- line.forEach(e=>synth.triggerAttackRelease(Tone.Frequency(e.m,'midi').toFrequency(),Math.max(.08,e.d*spb*.92),start+e.t*spb));
- let rec=null,ch=[];
- if(gravar){const dest=Tone.getContext().rawContext.createMediaStreamDestination();Tone.connect(master,dest);
-  const ms=cv.captureStream(CFG.fps);dest.stream.getAudioTracks().forEach(k=>ms.addTrack(k));const mime=pickMime();
-  rec=new MediaRecorder(ms,mime?{mimeType:mime,videoBitsPerSecond:9e6,audioBitsPerSecond:160000}:undefined);rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.start(1000)}
- $('prev').disabled=$('rec').disabled=true;$('info').textContent=gravar?'Gravando… mantenha esta tela aberta.':'Tocando a prévia…';
- const fim=total+1+CFG.finalSeg;
- await new Promise(r=>{const iv=setInterval(()=>{if(st.clock()>fim||S!==st){clearInterval(iv);r()}},200);st.stop=()=>{S=null}});
- if(rec){await new Promise(r=>{rec.onstop=r;rec.stop()});const ext=/mp4/.test(rec.mimeType)?'mp4':'webm',b=new Blob(ch,{type:rec.mimeType.split(';')[0]}),a=document.createElement('a');
-  a.href=URL.createObjectURL(b);a.download='Hino_'+String(n).padStart(3,'0')+'_'+ins.nome+'_'+vz+'.'+ext;a.click();$('info').textContent='Vídeo salvo: '+a.download}
- else $('info').textContent='Prévia terminada.';
- try{master.disconnect()}catch(e){}master=null;synth=null;S=null;$('prev').disabled=$('rec').disabled=false}
+async function go(gravar){if(!H||S)return;const inst=$('inst').value,vz=$('voice').value,n=+$('num').value||0;
+ $('prev').disabled=$('rec').disabled=true;$('info').textContent='Carregando o motor do instrumento…';
+ try{await boot(inst);await win.loadBuffer(H.buf.slice(0),H.name);win.eval('PRO.ok=true');setVoice(vz);win.eval('resizeCanvases();drawScene()');await sleep(600);
+  let rec=null,ch=[];
+  if(gravar){const W=win,dest=W.Tone.getContext().rawContext.createMediaStreamDestination();W.Tone.connect(W.Tone.getDestination(),dest);
+   const ms=cv.captureStream(CFG.fps);dest.stream.getAudioTracks().forEach(k=>ms.addTrack(k));const mime=pickMime();
+   rec=new MediaRecorder(ms,mime?{mimeType:mime,videoBitsPerSecond:9e6,audioBitsPerSecond:160000}:undefined);rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.start(1000)}
+  S={ins:{nome:NAMES[inst]},vz:vz[0].toUpperCase()+vz.slice(1),n,t0:performance.now(),total:1e9};$('info').textContent=gravar?'Gravando… mantenha esta tela aberta.':'Tocando a prévia…';
+  await win.eval('startPlayback()');const me=S;
+  await new Promise(r=>{const iv=setInterval(()=>{const t=(performance.now()-me.t0)/1000;
+   if(me.total>1e8&&t>2&&!win.eval('state.isPlaying'))me.total=t;if(t>me.total+1+CFG.finalSeg){clearInterval(iv);r()}},200)});
+  try{win.eval('stopPlayback()')}catch(e){}
+  if(rec){await new Promise(r=>{rec.onstop=r;rec.stop()});const ext=/mp4/.test(rec.mimeType)?'mp4':'webm',b=new Blob(ch,{type:rec.mimeType.split(';')[0]}),a=document.createElement('a');
+   a.href=URL.createObjectURL(b);a.download='Hino_'+String(n).padStart(3,'0')+'_'+NAMES[inst]+'_'+vz+'.'+ext;a.click();$('info').textContent='Vídeo salvo: '+a.download}else $('info').textContent='Prévia terminada.'}
+ catch(e){$('info').textContent='Erro: '+e.message;console.error(e)}
+ S=null;$('prev').disabled=$('rec').disabled=false}
 $('prev').onclick=()=>go(false);
 $('rec').onclick=()=>{if(!window.MediaRecorder||!cv.captureStream)return alert('Use o Chrome ou o Safari atualizado.');go(true)};
-$('f').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{H=parse(await readXml(f));const m=/\d+/.exec(f.name);$('num').value=m?+m[0]:'';
- $('info').textContent='Hino '+(m?+m[0]:'?')+' — '+H.title+' · '+H.parts.length+' partes · '+H.bpm+' bpm';$('prev').disabled=$('rec').disabled=false}catch(x){H=null;$('info').textContent='Erro: '+x.message}};
+$('f').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const xml=await readXml(f),d=new DOMParser().parseFromString(xml,'text/xml'),m=/\d+/.exec(f.name);
+ H={buf:await f.arrayBuffer(),name:f.name,title:((d.querySelector('credit-words')||d.querySelector('movement-title,work-title')||{}).textContent||'Hino').trim()};
+ $('num').value=m?+m[0]:'';$('info').textContent='Hino '+(m?+m[0]:'?')+' — '+H.title;$('prev').disabled=$('rec').disabled=false}catch(x){H=null;$('info').textContent='Erro: '+x.message}};
 new FontFace('Montserrat','url(montserrat-700.woff2)',{weight:'700'}).load().then(f=>document.fonts.add(f)).catch(()=>{});
 frame();
 </script></body></html>
