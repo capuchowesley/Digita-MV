@@ -9,6 +9,7 @@ const { execFileSync } = require('child_process');
 // pasta do instrumento em engines/  ->  sons do tonejs-instruments que ele usa
 const PROJETOS = {
   trompete: ['trumpet'],
+  flautadoce: ['flute'],
   // (os próximos instrumentos que ficarem sem a pasta samples entram aqui)
 };
 const BITRATE = '64k';

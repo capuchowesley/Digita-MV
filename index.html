@@ -17,10 +17,12 @@ canvas{height:min(72dvh,calc(92vw*16/9));aspect-ratio:9/16;border-radius:10px;ba
 <optgroup label="Trompete"><option value="tpt-sib">Trompete em Si♭</option><option value="tpt-do">Trompete em Dó</option></optgroup>
 <optgroup label="Tuba"><option value="tuba-bb4">Tuba em Si♭ · 4 pistões</option><option value="tuba-c4">Tuba em Dó · 4 pistões</option><option value="tuba-bb3">Tuba em Si♭ · 3 pistões</option><option value="tuba-c3">Tuba em Dó · 3 pistões</option></optgroup>
 <optgroup label="Flauta"><option value="flauta">Flauta transversal · Dó</option><option value="flautim">Flautim · Dó</option><option value="flauta-alto">Flauta alto · Sol</option></optgroup>
-<option disabled>Gaita, órgão… (próximas partes)</option></select>
+<optgroup label="Gaita"><option value="gaita-c">Gaita em Dó</option><option value="gaita-g">Gaita em Sol</option></optgroup>
+<optgroup label="Flauta doce"><option value="rec-soprano">Soprano · Dó</option><option value="rec-alto">Alto · Fá</option><option value="rec-tenor">Tenor · Dó</option><option value="rec-baixo">Baixo · Fá</option></optgroup>
+<option disabled>Órgão, sanfona, violão… (próximas partes)</option></select>
 <select id="voice"><option value="soprano">Soprano</option><option value="contralto">Contralto</option><option value="tenor">Tenor</option><option value="baixo">Baixo</option></select>
 <label>Hino nº <input id="num" type="number" min="1"></label></div>
-<div class="row"><button id="prev" disabled>▶ Prévia</button><button id="rec" disabled>🎬 Gravar vídeo</button></div>
+<div class="row"><button id="prev" disabled>▶ Prévia</button><button id="pause" disabled>⏸ Pausar</button><button id="stop" disabled>⏹ Parar</button><button id="rec" disabled>🎬 Gravar vídeo</button></div>
 <div id="info">Escolha o arquivo MXL (o nome do arquivo é o número do hino, ex.: 199.mxl).</div>
 <canvas id="cv" width="1080" height="1920"></canvas>
 <script>
@@ -51,13 +53,17 @@ const C=(nome,val,badge)=>({nome,badge,eng:'engines/clarinete/index.html',sel:'c
 const T=(nome,val,badge)=>({nome,badge,eng:'engines/trompete/index.html',sel:'trumpetKey',val,voice:'voiceSel',ids:'state.voiceIds'});
 const U=(nome,badge,v,k)=>({nome,badge,eng:'engines/tuba/index.html',sets:[['tubaValves',v],['tubaKey',k]],voice:'voiceSel',ids:'state.voiceIds'});
 const F=(nome,val,badge)=>({nome,badge,eng:'engines/flauta/index.html',sel:'fluteType',val,voice:'voiceSel',ids:'[...new Set(state.src.notes.map(n=>n.track|0))].sort((a,b)=>a-b)'});
+const G=(nome,val,badge)=>({nome,badge,eng:'engines/gaita/index.html',sel:'harpKeySel',val,voice:'voiceSel',ids:'state.voiceIds'});
+const R=(nome,val,badge)=>({nome,badge,eng:'engines/flautadoce/index.html',sel:'recTypeSel',val,voice:'voiceSel',ids:'state.voiceIds'});
 const INSTS={violin:V('Violino','instrSel','violin'),viola:V('Viola','instrSel','viola'),cello:V('Violoncelo','instrSel','cello'),
  'sax-sopr-reto':X('Sax Soprano','sopr-reto','Soprano reto · Si♭'),'sax-sopr-c':X('Sax Soprano','sopr-c','Soprano · Dó'),'sax-alto':X('Sax Alto','alto','Alto · Mi♭'),'sax-tenor':X('Sax Tenor','tenor','Tenor · Si♭'),'sax-bari':X('Sax Barítono','bari','Barítono · Mi♭'),
  'cla-sib':C('Clarinete Si♭','sib','Clarinete em Si♭'),'cla-la':C('Clarinete Lá','la','Clarinete em Lá'),'cla-do':C('Clarinete Dó','do','Clarinete em Dó'),'cla-mib':C('Requinta Mi♭','mib','Requinta em Mi♭'),
  'cla-alto':C('Clarone Alto','alto','Clarone alto em Mi♭'),'cla-baixo':C('Clarone Baixo','baixo','Clarone baixo em Si♭'),'cla-contra':C('Clarone Contrabaixo','contra','Clarone contrabaixo em Si♭'),
  'tpt-sib':T('Trompete Si♭','sib','Trompete em Si♭'),'tpt-do':T('Trompete Dó','do','Trompete em Dó'),
  'tuba-bb4':U('Tuba Si♭','Tuba em Si♭ · 4 pistões','4','bb'),'tuba-c4':U('Tuba Dó','Tuba em Dó · 4 pistões','4','c'),'tuba-bb3':U('Tuba Si♭','Tuba em Si♭ · 3 pistões','3','bb'),'tuba-c3':U('Tuba Dó','Tuba em Dó · 3 pistões','3','c'),
- 'flauta':F('Flauta','flauta','Flauta transversal · Dó'),'flautim':F('Flautim','flautim','Flautim · Dó'),'flauta-alto':F('Flauta Alto','alto','Flauta alto · Sol')};
+ 'flauta':F('Flauta','flauta','Flauta transversal · Dó'),'flautim':F('Flautim','flautim','Flautim · Dó'),'flauta-alto':F('Flauta Alto','alto','Flauta alto · Sol'),
+ 'gaita-c':G('Gaita Dó','C','Gaita em Dó'),'gaita-g':G('Gaita Sol','G','Gaita em Sol'),
+ 'rec-soprano':R('Flauta Doce Soprano','soprano','Flauta doce soprano · Dó'),'rec-alto':R('Flauta Doce Alto','alto','Flauta doce alto · Fá'),'rec-tenor':R('Flauta Doce Tenor','tenor','Flauta doce tenor · Dó'),'rec-baixo':R('Flauta Doce Baixo','baixo','Flauta doce baixo · Fá')};
 const $=id=>document.getElementById(id),cv=$('cv'),c=cv.getContext('2d'),K=2,SF='700 {s}px Montserrat,"Segoe UI",Arial,sans-serif',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let H=null,S=null,fr=null,win=null,sImg=null,sBusy=false;
 async function boot(inst){const I=INSTS[inst],key=I.eng;if(!fr||fr.dataset.k!==key){if(fr)fr.remove();
@@ -105,22 +111,30 @@ function pickMime(){for(const m of['video/mp4;codecs=avc1,mp4a.40.2','video/mp4'
 async function loadScore(){if(win.loadBuffer){await win.loadBuffer(H.buf.slice(0),H.name);return}
  win.eval('state.midiLoaded=false');win.loadMidiFile(new win.File([H.buf.slice(0)],H.name));
  for(let i=0;i<150&&!win.eval('state.midiLoaded');i++)await sleep(100);if(!win.eval('state.midiLoaded'))throw new Error('Não consegui carregar o hino neste instrumento.');await sleep(700)}
-async function go(gravar){if(!H||S)return;const inst=$('inst').value,vz=$('voice').value,n=+$('num').value||0;
- $('prev').disabled=$('rec').disabled=true;$('info').textContent='Carregando o motor do instrumento…';
- try{await boot(inst);await loadScore();win.eval('PRO.ok=true');setVoice(vz,INSTS[inst]);win.eval('resizeCanvases();drawScene()');await sleep(600);
-  let rec=null,ch=[];
+let RUN=0,PU=0;
+function ui(on,rec){$('stop').disabled=!on;$('pause').disabled=!on||rec;$('pause').textContent='⏸ Pausar';PU=0}
+function parar(msg){RUN++;PU=0;try{win&&win.eval('stopPlayback()')}catch(e){}const rc=S&&S.rec;S=null;ui(false);$('info').textContent=msg||(rc?'Gravação cancelada (o vídeo não foi salvo).':'Parado.')}
+async function go(gravar){if(!H)return;const my=++RUN;try{win&&win.eval('stopPlayback()')}catch(e){}S=null;
+ const inst=$('inst').value,vz=$('voice').value,n=+$('num').value||0;let rec=null,ch=[];
+ const abort=()=>{if(rec){rec.ondataavailable=null;try{rec.stop()}catch(e){}rec=null}};
+ ui(true,gravar);$('info').textContent='Carregando o motor do instrumento…';
+ try{await boot(inst);if(my!==RUN)return;await loadScore();if(my!==RUN)return;win.eval('PRO.ok=true');setVoice(vz,INSTS[inst]);win.eval('resizeCanvases();drawScene()');await sleep(600);if(my!==RUN)return;
   if(gravar){const W=win,dest=W.Tone.getContext().rawContext.createMediaStreamDestination();W.Tone.connect(W.Tone.getDestination(),dest);
    const ms=cv.captureStream(CFG.fps);dest.stream.getAudioTracks().forEach(k=>ms.addTrack(k));const mime=pickMime();
    rec=new MediaRecorder(ms,mime?{mimeType:mime,videoBitsPerSecond:9e6,audioBitsPerSecond:160000}:undefined);rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.start(1000)}
-  S={ins:INSTS[inst],vz:vz[0].toUpperCase()+vz.slice(1),n,t0:performance.now(),total:1e9};$('info').textContent=gravar?'Gravando… mantenha esta tela aberta.':'Tocando a prévia…';
-  await win.eval('startPlayback()');const me=S;
-  await new Promise(r=>{const iv=setInterval(()=>{const t=(performance.now()-me.t0)/1000;
-   if(me.total>1e8&&t>2&&!win.eval('state.isPlaying'))me.total=t;if(t>me.total+1+CFG.finalSeg){clearInterval(iv);r()}},200)});
+  S={ins:INSTS[inst],vz:vz[0].toUpperCase()+vz.slice(1),n,t0:performance.now(),total:1e9,rec:gravar};$('info').textContent=gravar?'Gravando… mantenha esta tela aberta. (⏹ Parar cancela a gravação)':'Tocando a prévia…';
+  await win.eval('startPlayback()');if(my!==RUN){abort();return}const me=S;
+  await new Promise(r=>{const iv=setInterval(()=>{if(my!==RUN){clearInterval(iv);return r()}const t=(performance.now()-me.t0)/1000;
+   if(me.total>1e8&&t>2&&performance.now()>PU&&!win.eval('state.isPlaying'))me.total=t;if(t>me.total+1+CFG.finalSeg){clearInterval(iv);r()}},200)});
+  if(my!==RUN){abort();return}
   try{win.eval('stopPlayback()')}catch(e){}
   if(rec){await new Promise(r=>{rec.onstop=r;rec.stop()});const ext=/mp4/.test(rec.mimeType)?'mp4':'webm',b=new Blob(ch,{type:rec.mimeType.split(';')[0]}),a=document.createElement('a');
    a.href=URL.createObjectURL(b);a.download='Hino_'+String(n).padStart(3,'0')+'_'+INSTS[inst].nome.replace(/ /g,'')+'_'+vz+'.'+ext;a.click();$('info').textContent='Vídeo salvo: '+a.download}else $('info').textContent='Prévia terminada.'}
- catch(e){$('info').textContent='Erro: '+e.message;console.error(e)}
- S=null;$('prev').disabled=$('rec').disabled=false}
+ catch(e){abort();if(my===RUN)$('info').textContent='Erro: '+e.message;console.error(e)}
+ if(my===RUN){S=null;ui(false)}}
+$('stop').onclick=()=>parar();
+$('pause').onclick=()=>{if(!S||S.rec)return;if(!PU){PU=1e15;win.eval('pausePlayback()');$('pause').textContent='▶ Continuar'}else{PU=performance.now()+2000;win.eval('startPlayback()');$('pause').textContent='⏸ Pausar'}};
+$('inst').onchange=$('voice').onchange=()=>{if(S)parar('Parado. Troque o que quiser e toque ou grave de novo.')};
 $('prev').onclick=()=>go(false);
 $('rec').onclick=()=>{if(!window.MediaRecorder||!cv.captureStream)return alert('Use o Chrome ou o Safari atualizado.');go(true)};
 $('f').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const xml=await readXml(f),d=new DOMParser().parseFromString(xml,'text/xml'),m=/\d+/.exec(f.name);
