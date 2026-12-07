@@ -14,7 +14,10 @@ canvas{height:min(72dvh,calc(92vw*16/9));aspect-ratio:9/16;border-radius:10px;ba
 <select id="inst"><option value="violin">Violino</option><option value="viola">Viola</option><option value="cello">Violoncelo</option>
 <optgroup label="Sax"><option value="sax-sopr-reto">Sax Soprano reto · Si♭</option><option value="sax-sopr-c">Sax Soprano · Dó</option><option value="sax-alto">Sax Alto · Mi♭</option><option value="sax-tenor">Sax Tenor · Si♭</option><option value="sax-bari">Sax Barítono · Mi♭</option></optgroup>
 <optgroup label="Clarinete"><option value="cla-sib">Clarinete em Si♭</option><option value="cla-la">Clarinete em Lá</option><option value="cla-do">Clarinete em Dó</option><option value="cla-mib">Requinta em Mi♭</option><option value="cla-alto">Clarone alto em Mi♭</option><option value="cla-baixo">Clarone baixo em Si♭</option><option value="cla-contra">Clarone contrabaixo em Si♭</option></optgroup>
-<option disabled>Trompete, tuba… (próximas partes)</option></select>
+<optgroup label="Trompete"><option value="tpt-sib">Trompete em Si♭</option><option value="tpt-do">Trompete em Dó</option></optgroup>
+<optgroup label="Tuba"><option value="tuba-bb4">Tuba em Si♭ · 4 pistões</option><option value="tuba-c4">Tuba em Dó · 4 pistões</option><option value="tuba-bb3">Tuba em Si♭ · 3 pistões</option><option value="tuba-c3">Tuba em Dó · 3 pistões</option></optgroup>
+<optgroup label="Flauta"><option value="flauta">Flauta transversal · Dó</option><option value="flautim">Flautim · Dó</option><option value="flauta-alto">Flauta alto · Sol</option></optgroup>
+<option disabled>Gaita, órgão… (próximas partes)</option></select>
 <select id="voice"><option value="soprano">Soprano</option><option value="contralto">Contralto</option><option value="tenor">Tenor</option><option value="baixo">Baixo</option></select>
 <label>Hino nº <input id="num" type="number" min="1"></label></div>
 <div class="row"><button id="prev" disabled>▶ Prévia</button><button id="rec" disabled>🎬 Gravar vídeo</button></div>
@@ -45,17 +48,23 @@ async function readXml(file){const b=await file.arrayBuffer();
 const V=(nome,sel,val,badge)=>({nome,badge:badge||nome,eng:'engines/violino/index.html',sel,val,voice:'voiceSel',ids:'state.voiceIds'}),
  X=(nome,val,badge)=>({nome,badge,eng:'engines/sax/index.html',sel:'saxType',val,voice:'voiceSelect',ids:'state.voiceList.map(x=>x.track)'});
 const C=(nome,val,badge)=>({nome,badge,eng:'engines/clarinete/index.html',sel:'claType',val,voice:'voiceSelect',ids:'state.voiceList.map(x=>x.track)'});
+const T=(nome,val,badge)=>({nome,badge,eng:'engines/trompete/index.html',sel:'trumpetKey',val,voice:'voiceSel',ids:'state.voiceIds'});
+const U=(nome,badge,v,k)=>({nome,badge,eng:'engines/tuba/index.html',sets:[['tubaValves',v],['tubaKey',k]],voice:'voiceSel',ids:'state.voiceIds'});
+const F=(nome,val,badge)=>({nome,badge,eng:'engines/flauta/index.html',sel:'fluteType',val,voice:'voiceSel',ids:'[...new Set(state.src.notes.map(n=>n.track|0))].sort((a,b)=>a-b)'});
 const INSTS={violin:V('Violino','instrSel','violin'),viola:V('Viola','instrSel','viola'),cello:V('Violoncelo','instrSel','cello'),
  'sax-sopr-reto':X('Sax Soprano','sopr-reto','Soprano reto · Si♭'),'sax-sopr-c':X('Sax Soprano','sopr-c','Soprano · Dó'),'sax-alto':X('Sax Alto','alto','Alto · Mi♭'),'sax-tenor':X('Sax Tenor','tenor','Tenor · Si♭'),'sax-bari':X('Sax Barítono','bari','Barítono · Mi♭'),
  'cla-sib':C('Clarinete Si♭','sib','Clarinete em Si♭'),'cla-la':C('Clarinete Lá','la','Clarinete em Lá'),'cla-do':C('Clarinete Dó','do','Clarinete em Dó'),'cla-mib':C('Requinta Mi♭','mib','Requinta em Mi♭'),
- 'cla-alto':C('Clarone Alto','alto','Clarone alto em Mi♭'),'cla-baixo':C('Clarone Baixo','baixo','Clarone baixo em Si♭'),'cla-contra':C('Clarone Contrabaixo','contra','Clarone contrabaixo em Si♭')};
+ 'cla-alto':C('Clarone Alto','alto','Clarone alto em Mi♭'),'cla-baixo':C('Clarone Baixo','baixo','Clarone baixo em Si♭'),'cla-contra':C('Clarone Contrabaixo','contra','Clarone contrabaixo em Si♭'),
+ 'tpt-sib':T('Trompete Si♭','sib','Trompete em Si♭'),'tpt-do':T('Trompete Dó','do','Trompete em Dó'),
+ 'tuba-bb4':U('Tuba Si♭','Tuba em Si♭ · 4 pistões','4','bb'),'tuba-c4':U('Tuba Dó','Tuba em Dó · 4 pistões','4','c'),'tuba-bb3':U('Tuba Si♭','Tuba em Si♭ · 3 pistões','3','bb'),'tuba-c3':U('Tuba Dó','Tuba em Dó · 3 pistões','3','c'),
+ 'flauta':F('Flauta','flauta','Flauta transversal · Dó'),'flautim':F('Flautim','flautim','Flautim · Dó'),'flauta-alto':F('Flauta Alto','alto','Flauta alto · Sol')};
 const $=id=>document.getElementById(id),cv=$('cv'),c=cv.getContext('2d'),K=2,SF='700 {s}px Montserrat,"Segoe UI",Arial,sans-serif',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let H=null,S=null,fr=null,win=null,sImg=null,sBusy=false;
 async function boot(inst){const I=INSTS[inst],key=I.eng;if(!fr||fr.dataset.k!==key){if(fr)fr.remove();
  fr=document.createElement('iframe');fr.dataset.k=key;fr.style.cssText='position:fixed;left:0;top:0;width:540px;height:960px;border:0;opacity:0;pointer-events:none;z-index:-1';
  await new Promise(r=>{fr.onload=r;fr.src=key;document.body.append(fr)});win=fr.contentWindow;
  try{Object.defineProperty(win,'devicePixelRatio',{value:K,configurable:true})}catch(e){}await sleep(700)}
- win.eval('PRO.ok=true');const sel=win.document.getElementById(I.sel);sel.value=I.val;sel.dispatchEvent(new win.Event('change'))}
+ win.eval('PRO.ok=true');for(const [id,v] of (I.sets||[[I.sel,I.val]])){const sel=win.document.getElementById(id);sel.value=v;sel.dispatchEvent(new win.Event('change'))}}
 function setVoice(v,I){const ids=win.eval(I.ids),i=['soprano','contralto','tenor','baixo'].indexOf(v),sel=win.document.getElementById(I.voice);
  sel.value=ids.length>=4?String(ids[i]):'all';sel.dispatchEvent(new win.Event('change'))}
 /* quadro = partitura dinâmica + instrumento do app original, montados em 1080x1920 */
