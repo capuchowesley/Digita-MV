@@ -1,0 +1,162 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DigitaHinos — Gerador de vídeos</title>
+<script src="vendor/Tone.js"></script>
+<script>window.Tone||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"><\/script>')</script>
+<style>
+body{margin:0;background:#120c08;color:#f6ecd2;font:16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:min(560px,100%)}
+select,input,button{font:inherit;padding:10px;border-radius:10px;border:1px solid #6b4a2b;background:#2a1a0e;color:#f6ecd2}
+button{background:#b4531f;border:0;font-weight:700}button:disabled{opacity:.5}
+#num{width:90px}#info{font-size:14px;opacity:.85;text-align:center;min-height:20px}
+canvas{height:min(72dvh,calc(92vw*16/9));aspect-ratio:9/16;border-radius:10px;background:#000}
+</style></head><body>
+<div class="row"><input type="file" id="f" accept=".mxl,.musicxml,.xml"></div>
+<div class="row">
+<select id="inst"><option value="violin">Violino</option><option value="viola">Viola</option><option value="cello">Violoncelo</option>
+<option disabled>Sax, clarinete, trompete… (próximas partes)</option></select>
+<select id="voice"><option value="soprano">Soprano</option><option value="contralto">Contralto</option><option value="tenor">Tenor</option><option value="baixo">Baixo</option></select>
+<label>Hino nº <input id="num" type="number" min="1"></label></div>
+<div class="row"><button id="prev" disabled>▶ Prévia</button><button id="rec" disabled>🎬 Gravar vídeo</button></div>
+<div id="info">Escolha o arquivo MXL (o nome do arquivo é o número do hino, ex.: 199.mxl).</div>
+<canvas id="cv" width="1080" height="1920"></canvas>
+<script>
+/* ===== CONFIGURAÇÃO (edite aqui) ===== */
+const CFG={
+ titulo:(n,inst)=>['Hino '+n,'Digitação',inst],tituloSeg:4.5,
+ ctaPrimeiro:8,ctaIntervalo:16,ctaDur:4,
+ ctas:['Compartilhe com quem toca','Siga a página','Comente o hino que quer ouvir','Comente o instrumento que quer ver'],
+ marca:'@digitahinos',
+ finalTitulo:['Quer o aplicativo','ou o Hinário em PDF?'],finalTexto:'Chame no DM!',finalSeg:5,
+ fps:30,bpmPadrao:80};
+const INS={violin:{nome:'Violino',open:[55,62,69,76],nomes:'GDAE',lo:55,clef:'treble'},
+ viola:{nome:'Viola',open:[48,55,62,69],nomes:'CGDA',lo:48,clef:'alto'},
+ cello:{nome:'Violoncelo',open:[36,43,50,57],nomes:'CGDA',lo:36,clef:'bass'}};
+const REF={treble:30,alto:24,bass:18}; // índice diatônico da linha de baixo
+const SF='700 {s}px Montserrat,"Segoe UI",Arial,sans-serif';
+const $=id=>document.getElementById(id),cv=$('cv'),c=cv.getContext('2d');
+let H=null,S=null; // H = hino carregado; S = reprodução em andamento
+/* ---------- leitura do MXL ---------- */
+async function inflate(d){return new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}
+async function unzip(buf){const dv=new DataView(buf),u=new Uint8Array(buf);let e=u.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;
+ if(e<0)throw new Error('Arquivo MXL inválido');const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const o={};
+ for(let i=0;i<n;i++){const m=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);
+  const name=new TextDecoder().decode(u.subarray(p+46,p+46+nl));p+=46+nl+el+cl;
+  const s=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),d=u.subarray(s,s+cs);o[name]=m?await inflate(d):d}return o}
+async function readXml(file){const b=await file.arrayBuffer();
+ if(/\.mxl$/i.test(file.name)){const z=await unzip(b);let k=Object.keys(z).find(n=>!/^META-INF/i.test(n)&&/\.(xml|musicxml)$/i.test(n));
+  const cont=z['META-INF/container.xml'];if(cont){const m=/full-path="([^"]+)"/.exec(new TextDecoder().decode(cont));if(m&&z[m[1]])k=m[1]}
+  return new TextDecoder().decode(z[k])}
+ return new TextDecoder().decode(b)}
+const ST={C:0,D:2,E:4,F:5,G:7,A:9,B:11},SI='CDEFGAB';
+function parse(xml){const d=new DOMParser().parseFromString(xml,'text/xml');
+ const title=(d.querySelector('credit-words')||d.querySelector('movement-title,work-title')||{}).textContent||'Hino';
+ const tp=d.querySelector('sound[tempo]'),bpm=tp?+tp.getAttribute('tempo'):CFG.bpmPadrao;
+ const fifths=+((d.querySelector('fifths')||{}).textContent||0);
+ const parts=[...d.querySelectorAll('part')].map(p=>{const ev=[];let div=1,pos=0,cur=0,last=0;
+  p.querySelectorAll('measure').forEach(me=>{cur=pos;let mx=cur;
+   [...me.children].forEach(x=>{const g=t=>{const e=x.querySelector(t);return e?e.textContent:null};
+    if(x.tagName==='attributes'){const dv=g('divisions');if(dv)div=+dv}
+    else if(x.tagName==='backup')cur-=+g('duration');
+    else if(x.tagName==='forward')cur+=+g('duration');
+    else if(x.tagName==='note'&&g('duration')!==null&&!x.querySelector('grace')){
+     const du=+g('duration'),ch=!!x.querySelector('chord'),on=ch?last:cur;
+     if(!ch){last=cur;cur+=du}
+     const pi=x.querySelector('pitch');
+     if(pi){const step=pi.querySelector('step').textContent,al=+((pi.querySelector('alter')||{}).textContent||0),oc=+pi.querySelector('octave').textContent;
+      const m=(oc+1)*12+ST[step]+al,t=on/div,dd=du/div,stop=x.querySelector('tie[type="stop"]');
+      const pv=stop&&ev.slice().reverse().find(q=>q.m===m&&Math.abs(q.t+q.d-t)<1e-3);
+      if(pv)pv.d+=dd;else ev.push({t,d:dd,m,step,al,oc})}}
+    mx=Math.max(mx,cur)});pos=mx});return ev});
+ if(!parts.length||!parts[0].length)throw new Error('Não encontrei notas neste arquivo.');
+ return{title:title.trim(),bpm,fifths,parts}}
+function voiceLine(parts,v){const pi=Math.min(v==='tenor'||v==='baixo'?1:0,parts.length-1),up=v==='soprano'||v==='tenor',g=new Map();
+ parts[pi].forEach(e=>{const k=e.t.toFixed(3);if(!g.has(k))g.set(k,[]);g.get(k).push(e)});
+ return[...g.values()].map(a=>a.sort((x,y)=>x.m-y.m)[up?a.length-1:0]).sort((a,b)=>a.t-b.t).map(e=>({...e}))}
+function fit(line,ins){return line.map(e=>{while(e.m<ins.lo){e.m+=12;e.oc++}
+ let s=ins.open.length-1;while(s>0&&ins.open[s]>e.m)s--;const dd=e.m-ins.open[s];e.s=s;e.dd=dd;e.f=dd?Math.min(4,Math.ceil(dd/2)):0;return e})}
+/* ---------- desenho ---------- */
+const ease=x=>1-Math.pow(1-Math.max(0,Math.min(1,x)),3),back=x=>{x=Math.max(0,Math.min(1,x));const k=1.70158;return 1+(k+1)*Math.pow(x-1,3)+k*Math.pow(x-1,2)};
+function rr(x,y,w,h,r){c.beginPath();c.roundRect(x,y,w,h,r)}
+function staff(t){const ins=S.ins,B=Math.max(0,t)/S.spb,yb=345,gap=24,x0=170,wd=850,span=9;
+ rr(22,175,1036,250,40);c.fillStyle='#f4ead2';c.fill();c.save();rr(22,175,1036,250,40);c.clip();
+ c.strokeStyle='#333';c.lineWidth=2;for(let i=0;i<5;i++){c.beginPath();c.moveTo(60,yb-i*gap);c.lineTo(1020,yb-i*gap);c.stroke()}
+ c.fillStyle='#333';c.font='italic 28px Georgia,serif';c.textAlign='center';c.fillText({treble:'Sol',alto:'Dó',bass:'Fá'}[ins.clef],110,yb-40);
+ c.font='13px sans-serif';c.fillText('dedos',110,yb+78);
+ const ka={},sh=H.fifths>0;for(let i=0;i<Math.abs(H.fifths);i++)ka[(sh?'FCGDAEB':'BEADGCF')[i]]=sh?1:-1;
+ const X=tt=>x0+(tt-(B-1))/span*wd;
+ S.line.forEach(e=>{const x=X(e.t);if(x<150||x>1030)return;const idx=e.oc*7+SI.indexOf(e.step),y=yb-(idx-REF[ins.clef])*gap/2,on=B>=e.t&&B<e.t+e.d;
+  c.strokeStyle='#333';
+  for(let ly=yb+gap;ly<=y+1;ly+=gap){c.beginPath();c.moveTo(x-20,ly);c.lineTo(x+20,ly);c.stroke()}
+  for(let ly=yb-5*gap;ly>=y-1;ly-=gap){c.beginPath();c.moveTo(x-20,ly);c.lineTo(x+20,ly);c.stroke()}
+  c.fillStyle=on?'#d9530f':'#1a1a1a';c.strokeStyle=c.fillStyle;c.lineWidth=3;c.beginPath();c.ellipse(x,y,13,10,-.3,0,7);
+  if(e.d>=2){c.stroke()}else c.fill();
+  if(e.d<4){const dn=idx>REF[ins.clef]+4;c.beginPath();c.moveTo(x+(dn?-12:12),y);c.lineTo(x+(dn?-12:12),y+(dn?62:-62));c.stroke()}
+  if([.75,1.5,3].some(q=>Math.abs(e.d-q)<.01)){c.beginPath();c.arc(x+22,y,3,0,7);c.fill()}
+  if((e.al||0)!==(ka[e.step]||0)){c.font='26px serif';c.textAlign='right';c.fillText(e.al>0?'♯':e.al<0?'♭':'♮',x-18,y+9)}
+  c.font='bold 22px sans-serif';c.textAlign='center';c.fillStyle=on?'#d9530f':'#333';c.fillText(e.f,x,yb+78)});
+ const px=X(B);c.strokeStyle='#d9530f';c.lineWidth=4;c.beginPath();c.moveTo(px,215);c.lineTo(px,410);c.stroke();c.restore()}
+function neck(t){const ins=S.ins,B=Math.max(0,t)/S.spb,cur=S.line.find(e=>B>=e.t&&B<e.t+e.d);
+ const nx=[450,515,580,645],nut=700,row=58;
+ const g=c.createLinearGradient(0,nut,0,nut+row*14);g.addColorStop(0,'#2a1608');g.addColorStop(1,'#120a04');
+ c.fillStyle=g;c.fillRect(410,nut,275,row*14);c.fillStyle='#caa46a';c.fillRect(410,nut-8,275,8);
+ c.strokeStyle='rgba(255,255,255,.12)';c.lineWidth=2;for(let i=1;i<=14;i++){c.beginPath();c.moveTo(410,nut+i*row);c.lineTo(685,nut+i*row);c.stroke()}
+ c.strokeStyle='#e8dcc0';nx.forEach((x,i)=>{c.lineWidth=2+(3-i)*.6;c.beginPath();c.moveTo(x,nut-60);c.lineTo(x,nut+row*14);c.stroke()});
+ c.fillStyle='#f6ecd2';c.font='bold 26px Montserrat,sans-serif';c.textAlign='center';nx.forEach((x,i)=>c.fillText(ins.nomes[i],x,nut-72));
+ if(cur){const x=nx[cur.s],y=cur.dd?nut+(cur.dd-.5)*row:nut-30;
+  c.fillStyle='#d9530f';c.beginPath();c.arc(x,y,cur.dd?25:20,0,7);c.fill();
+  if(cur.dd){c.fillStyle='#fff';c.font='bold 30px Montserrat,sans-serif';c.textBaseline='middle';c.fillText(cur.f,x,y+2);c.textBaseline='alphabetic'}}}
+function titulo(t){const D=CFG.tituloSeg;if(t<0||t>D+.6)return;const L=CFG.titulo(S.n,S.ins.nome),n=L.length,out=ease((t-D)/.45),inn=ease(t/.3),fs=74,bh=82,pt=85,bx=122,top=790;
+ c.save();c.font=SF.replace('{s}',fs);const ws=L.map(q=>c.measureText(q).width+32),sw=16;
+ c.save();c.globalAlpha=inn*(1-out);c.translate(-(1-inn)*50-out*80,0);c.strokeStyle='#e10600';c.lineWidth=sw;
+ rr(82+sw/2,top-40+sw/2,136-sw,(n-1)*pt+bh+80-sw,10);c.stroke();c.restore();
+ L.forEach((q,i)=>{const p=ease((t-.14-i*.1)/.5)*(1-out);if(p<=.001)return;const y=top+i*pt;c.save();c.beginPath();c.rect(bx-2,y-2,ws[i]*p+4,bh+4);c.clip();
+  c.fillStyle='#fff';c.fillRect(bx,y,ws[i],bh);c.fillStyle='#000';c.textAlign='left';c.fillText(q,bx+16,y+67);c.restore()});c.restore()}
+function cta(t){const f=CFG.ctaPrimeiro;if(t<f||!CFG.ctas.length)return;const k=Math.floor((t-f)/CFG.ctaIntervalo),lt=t-f-k*CFG.ctaIntervalo;if(lt>CFG.ctaDur)return;
+ const tx=CFG.ctas[k%CFG.ctas.length];c.save();c.font=SF.replace('{s}',38);const w=c.measureText(tx).width+90,h=84;
+ const pr=Math.max(0,back(lt/.45))*(1-ease((lt-(CFG.ctaDur-.4))/.4)),x=540-w/2,y=1560+(1-Math.min(pr,1))*220;
+ c.shadowColor='rgba(0,0,0,.5)';c.shadowBlur=18;rr(x,y,w,h,42);c.fillStyle='rgba(42,26,14,.96)';c.fill();c.shadowColor='transparent';c.lineWidth=4;c.strokeStyle='#e10600';c.stroke();
+ c.fillStyle='#f7ecd0';c.textAlign='center';c.textBaseline='middle';c.fillText(tx,540,y+h/2+2);c.restore()}
+function final(t){const p=ease(t/.6);c.fillStyle='rgba(20,12,6,'+.9*p+')';c.fillRect(0,0,1080,1920);c.save();c.globalAlpha=p;
+ rr(90,640,900,640,40);c.fillStyle='#f4e5c4';c.fill();rr(90,640,26,640,13);c.fillStyle='#e10600';c.fill();
+ c.fillStyle='#3a2713';c.textAlign='center';c.font=SF.replace('{s}',58);CFG.finalTitulo.forEach((q,i)=>c.fillText(q,560,800+i*80));
+ const bp=1+.03*Math.sin(t*5);c.translate(540,1060);c.scale(bp,bp);rr(-340,-60,680,120,60);c.fillStyle='#e10600';c.fill();
+ c.fillStyle='#fff';c.font=SF.replace('{s}',50);c.textBaseline='middle';c.fillText('👆 '+CFG.finalTexto,0,4);c.restore()}
+function frame(){const t=S?S.clock():-1;const g=c.createRadialGradient(540,1100,100,540,1100,1500);g.addColorStop(0,'#2a1a10');g.addColorStop(1,'#0a0605');
+ c.fillStyle=g;c.fillRect(0,0,1080,1920);
+ if(S){staff(t);neck(t);
+  c.strokeStyle='#e8a04a';c.lineWidth=3;rr(648,475,402,105,26);c.stroke();c.fillStyle='#f6ecd2';c.font=SF.replace('{s}',38);c.textAlign='center';c.textBaseline='middle';
+  c.fillText(S.ins.nome+' · '+S.vz,849,528);c.textBaseline='alphabetic';
+  if(t<S.total+1){titulo(t);cta(t)}
+  c.fillStyle='rgba(246,236,210,.75)';c.font=SF.replace('{s}',34);c.textAlign='center';c.fillText(CFG.marca,540,1860);
+  if(t>S.total+1)final(t-S.total-1)}
+ requestAnimationFrame(frame)}
+/* ---------- reprodução e gravação ---------- */
+let synth=null,master=null;
+function audio(){if(synth)return;master=new Tone.Gain(.9).toDestination();const vib=new Tone.Vibrato(5.2,.07).connect(master),fl=new Tone.Filter(2600,'lowpass').connect(vib);
+ synth=new Tone.PolySynth(Tone.Synth,{oscillator:{type:'sawtooth'},envelope:{attack:.06,decay:.1,sustain:.8,release:.3},volume:-12}).connect(fl)}
+function pickMime(){for(const m of['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'])if(MediaRecorder.isTypeSupported(m))return m;return''}
+async function go(gravar){if(!H)return;await Tone.start();audio();if(S&&S.stop)S.stop();
+ const ins=INS[$('inst').value],vz=$('voice').value,n=+$('num').value||0,spb=60/H.bpm;
+ const line=fit(voiceLine(H.parts,vz),ins);line.forEach(e=>e.t+=.8/spb);
+ const total=Math.max(...line.map(e=>e.t+e.d))*spb+.5,start=Tone.now()+.5;
+ const st={ins,vz:vz[0].toUpperCase()+vz.slice(1),n,spb,line,total,clock:()=>Tone.now()-start,stop:null};S=st;
+ line.forEach(e=>synth.triggerAttackRelease(Tone.Frequency(e.m,'midi').toFrequency(),Math.max(.08,e.d*spb*.92),start+e.t*spb));
+ let rec=null,ch=[];
+ if(gravar){const dest=Tone.getContext().rawContext.createMediaStreamDestination();Tone.connect(master,dest);
+  const ms=cv.captureStream(CFG.fps);dest.stream.getAudioTracks().forEach(k=>ms.addTrack(k));const mime=pickMime();
+  rec=new MediaRecorder(ms,mime?{mimeType:mime,videoBitsPerSecond:9e6,audioBitsPerSecond:160000}:undefined);rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.start(1000)}
+ $('prev').disabled=$('rec').disabled=true;$('info').textContent=gravar?'Gravando… mantenha esta tela aberta.':'Tocando a prévia…';
+ const fim=total+1+CFG.finalSeg;
+ await new Promise(r=>{const iv=setInterval(()=>{if(st.clock()>fim||S!==st){clearInterval(iv);r()}},200);st.stop=()=>{S=null}});
+ if(rec){await new Promise(r=>{rec.onstop=r;rec.stop()});const ext=/mp4/.test(rec.mimeType)?'mp4':'webm',b=new Blob(ch,{type:rec.mimeType.split(';')[0]}),a=document.createElement('a');
+  a.href=URL.createObjectURL(b);a.download='Hino_'+String(n).padStart(3,'0')+'_'+ins.nome+'_'+vz+'.'+ext;a.click();$('info').textContent='Vídeo salvo: '+a.download}
+ else $('info').textContent='Prévia terminada.';
+ try{master.disconnect()}catch(e){}master=null;synth=null;S=null;$('prev').disabled=$('rec').disabled=false}
+$('prev').onclick=()=>go(false);
+$('rec').onclick=()=>{if(!window.MediaRecorder||!cv.captureStream)return alert('Use o Chrome ou o Safari atualizado.');go(true)};
+$('f').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{H=parse(await readXml(f));const m=/\d+/.exec(f.name);$('num').value=m?+m[0]:'';
+ $('info').textContent='Hino '+(m?+m[0]:'?')+' — '+H.title+' · '+H.parts.length+' partes · '+H.bpm+' bpm';$('prev').disabled=$('rec').disabled=false}catch(x){H=null;$('info').textContent='Erro: '+x.message}};
+new FontFace('Montserrat','url(montserrat-700.woff2)',{weight:'700'}).load().then(f=>document.fonts.add(f)).catch(()=>{});
+frame();
+</script></body></html>
