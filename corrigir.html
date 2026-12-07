@@ -1,0 +1,39 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Corrigir duração do vídeo — DigitaHinos</title>
+<style>body{margin:0;background:#120c08;color:#f6ecd2;font:16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:12px;padding:20px}
+p{max-width:520px;text-align:center;opacity:.85}input,button{font:inherit;padding:12px;border-radius:10px;border:1px solid #6b4a2b;background:#2a1a0e;color:#f6ecd2}
+#log{max-width:520px;width:100%;font-size:14px;line-height:1.5}a{color:#e8a04a}</style></head><body>
+<h2>Corrigir duração do vídeo</h2>
+<p>Escolha os vídeos MP4 que você já baixou do app. A página grava a duração certa no cabeçalho e baixa uma cópia corrigida (nome termina em <b>_corrigido</b>). Nada é enviado para a internet.</p>
+<input type="file" id="f" accept="video/mp4,.mp4" multiple>
+<div id="log"></div><p><a href="index.html">← Voltar ao gerador de vídeos</a></p>
+<script>
+/* grava a duração no cabeçalho do MP4 (o navegador grava sem ela e o TikTok lê só o cabeçalho) */
+function fixMp4(u8,sec){const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength),tp=(o)=>String.fromCharCode(u8[o],u8[o+1],u8[o+2],u8[o+3]);
+ const kids=(s,e)=>{const r=[];let o=s;while(o+8<=e){let sz=dv.getUint32(o),h=8;if(sz===1){sz=Number(dv.getBigUint64(o+8));h=16}else if(sz===0)sz=e-o;if(sz<h)break;r.push({t:tp(o+4),s:o,e:o+sz,b:o+h});o+=sz}return r};
+ const moov=kids(0,u8.length).find(x=>x.t==='moov');if(!moov)return u8;
+ let mvts=1000;const mvhd=kids(moov.b,moov.e).find(x=>x.t==='mvhd');
+ {const v=dv.getUint8(mvhd.b);mvts=v?dv.getUint32(mvhd.b+20):dv.getUint32(mvhd.b+12);v?dv.setBigUint64(mvhd.b+24,BigInt(Math.round(sec*mvts))):dv.setUint32(mvhd.b+16,Math.round(sec*mvts)>>>0)}
+ kids(moov.b,moov.e).filter(x=>x.t==='trak').forEach(tr=>{const k=kids(tr.b,tr.e),tk=k.find(x=>x.t==='tkhd'),md=k.find(x=>x.t==='mdia');
+  if(tk){const v=dv.getUint8(tk.b);v?dv.setBigUint64(tk.b+28,BigInt(Math.round(sec*mvts))):dv.setUint32(tk.b+20,Math.round(sec*mvts)>>>0)}
+  if(md){const h=kids(md.b,md.e).find(x=>x.t==='mdhd');if(h){const v=dv.getUint8(h.b),ts=v?dv.getUint32(h.b+20):dv.getUint32(h.b+12);v?dv.setBigUint64(h.b+24,BigInt(Math.round(sec*ts))):dv.setUint32(h.b+16,Math.round(sec*ts)>>>0)}}});
+ return u8}
+/* lê a duração real somando os trechos (fragmentos) do arquivo */
+function realDur(u8){const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength),tp=o=>String.fromCharCode(u8[o],u8[o+1],u8[o+2],u8[o+3]);
+ const kids=(s,e)=>{const r=[];let o=s;while(o+8<=e){let sz=dv.getUint32(o),h=8;if(sz===1){sz=Number(dv.getBigUint64(o+8));h=16}else if(sz===0)sz=e-o;if(sz<h)break;r.push({t:tp(o+4),s:o,e:o+sz,b:o+h});o+=sz}return r};
+ const top=kids(0,u8.length),moov=top.find(x=>x.t==='moov');if(!moov)throw new Error('Não é um MP4 válido.');
+ const ts={};kids(moov.b,moov.e).filter(x=>x.t==='trak').forEach(tr=>{const k=kids(tr.b,tr.e),tk=k.find(x=>x.t==='tkhd'),md=k.find(x=>x.t==='mdia'),h=kids(md.b,md.e).find(x=>x.t==='mdhd');
+  const id=dv.getUint8(tk.b)?dv.getUint32(tk.b+20):dv.getUint32(tk.b+12),sc=dv.getUint8(h.b)?dv.getUint32(h.b+20):dv.getUint32(h.b+12);ts[id]={sc,end:0,defd:0}});
+ top.filter(x=>x.t==='moof').forEach(mf=>kids(mf.b,mf.e).filter(x=>x.t==='traf').forEach(tf=>{const k=kids(tf.b,tf.e),h=k.find(x=>x.t==='tfhd'),d=k.find(x=>x.t==='tfdt');if(!h)return;
+  const fl=dv.getUint32(h.b)&0xffffff,id=dv.getUint32(h.b+4);let o=h.b+8;if(fl&1)o+=8;if(fl&2)o+=4;let dd=0;if(fl&8){dd=dv.getUint32(o);o+=4}
+  let base=0;if(d)base=dv.getUint8(d.b)?Number(dv.getBigUint64(d.b+4)):dv.getUint32(d.b+4);let sum=0;
+  k.filter(x=>x.t==='trun').forEach(tr=>{const f=dv.getUint32(tr.b)&0xffffff,n=dv.getUint32(tr.b+4);let p=tr.b+8;if(f&1)p+=4;if(f&4)p+=4;
+   for(let i=0;i<n;i++){if(f&0x100){sum+=dv.getUint32(p);p+=4}else sum+=dd;if(f&0x200)p+=4;if(f&0x400)p+=4;if(f&0x800)p+=4}});
+  if(ts[id])ts[id].end=Math.max(ts[id].end,base+sum)}));
+ return Math.max(...Object.values(ts).map(x=>x.end/x.sc))}
+const log=m=>{const d=document.createElement('div');d.textContent=m;document.getElementById('log').append(d)};
+document.getElementById('f').onchange=async e=>{for(const f of e.target.files){try{
+ const u8=new Uint8Array(await f.arrayBuffer()),s=realDur(u8);if(!isFinite(s)||s<=0)throw new Error('não achei a duração');
+ const out=fixMp4(u8,s),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out],{type:'video/mp4'}));a.download=f.name.replace(/\.mp4$/i,'')+'_corrigido.mp4';a.click();
+ log('✔ '+f.name+' → '+s.toFixed(1)+' s')}catch(x){log('✖ '+f.name+': '+x.message+' (este vídeo não é MP4 do app ou está danificado)')}}};
+</script></body></html>
