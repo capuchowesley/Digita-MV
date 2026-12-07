@@ -10,6 +10,9 @@ const { execFileSync } = require('child_process');
 const PROJETOS = {
   trompete: ['trumpet'],
   flautadoce: ['flute'],
+  violao: ['guitar-nylon', 'guitar-acoustic'],
+  ukulele: ['guitar-nylon', 'guitar-acoustic'],
+  violacaipira: ['guitar-nylon', 'guitar-acoustic'],
   // (os próximos instrumentos que ficarem sem a pasta samples entram aqui)
 };
 const BITRATE = '64k';
