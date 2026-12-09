@@ -90,15 +90,21 @@ async function boot(inst){const I=INSTS[inst],key=I.eng;curI=I;if(!fr||fr.datase
  try{win.eval('PRO.ok=true')}catch(e){};for(const [id,v] of (I.sets||[[I.sel,I.val]])){const sel=win.document.getElementById(id);sel.value=v;sel.dispatchEvent(new win.Event('change'))}}
 function setVoice(v,I){const ids=win.eval(I.ids),i=['soprano','contralto','tenor','baixo'].indexOf(v),sel=win.document.getElementById(I.voice);
  sel.value=ids.length>=4?(I.vpre||'')+ids[i]:'all';sel.dispatchEvent(new win.Event('change'))}
+/* desenha cada pentagrama (svg) visível da partitura dinâmica na posição atual; vários svgs = linha atual, anterior e próxima */
+const SV2={};
+function svgDraw2(key,svg){const q=svg.getBoundingClientRect();if(q.width<8||q.height<8)return;const o=SV2[key]||(SV2[key]={busy:0,t:0,im:null}),now=performance.now();
+ if(!o.busy&&now-o.t>90){o.busy=1;o.t=now;const cl=svg.cloneNode(true);cl.setAttribute('width',q.width*K);cl.setAttribute('height',q.height*K);cl.style.width=q.width*K+'px';cl.style.height=q.height*K+'px';
+  if(!cl.getAttribute('xmlns'))cl.setAttribute('xmlns','http://www.w3.org/2000/svg');
+  if(SVGCSS){const st=document.createElementNS('http://www.w3.org/2000/svg','style');st.textContent=SVGCSS;cl.insertBefore(st,cl.firstChild)}
+  const u=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(cl)],{type:'image/svg+xml;charset=utf-8'})),im=new Image();
+  im.onload=()=>{o.im=im;URL.revokeObjectURL(u);o.busy=0};im.onerror=()=>{URL.revokeObjectURL(u);o.busy=0};im.src=u}
+ if(o.im)c.drawImage(o.im,q.left*K,q.top*K,q.width*K,q.height*K)}
 /* quadro = partitura dinâmica + instrumento do app original, montados em 1080x1920 */
 function motor(){const d=win.document,bg=c.createLinearGradient(0,0,0,1920);bg.addColorStop(0,'#130d09');bg.addColorStop(1,'#22150d');c.fillStyle=bg;c.fillRect(0,0,1080,1920);
  const host=d.getElementById('liveScore');
  if(host&&host.style.display!=='none'&&host.firstChild){const p=host.firstChild.getBoundingClientRect(),svg=host.querySelector('svg');
   c.save();rr(p.left*K,p.top*K,p.width*K,p.height*K,24);c.fillStyle='#fff';c.fill();c.clip();
-  if(svg&&!sBusy){sBusy=true;const q=svg.getBoundingClientRect(),cl=svg.cloneNode(true);cl.setAttribute('width',q.width*K);cl.setAttribute('height',q.height*K);cl.style.width=q.width*K+'px';cl.style.height=q.height*K+'px';
-   if(!cl.getAttribute('xmlns'))cl.setAttribute('xmlns','http://www.w3.org/2000/svg');const u=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(cl)],{type:'image/svg+xml;charset=utf-8'})),im=new Image();
-   im.onload=()=>{sImg={im,x:q.left*K,y:q.top*K,w:q.width*K,h:q.height*K};URL.revokeObjectURL(u);sBusy=false};im.onerror=()=>{URL.revokeObjectURL(u);sBusy=false};im.src=u}
-  if(sImg)c.drawImage(sImg.im,sImg.x,sImg.y,sImg.w,sImg.h);c.restore()}
+  host.querySelectorAll('svg').forEach((s,i)=>svgDraw2('l'+i,s));c.restore()}
  if(isHarp()){const sh=d.querySelector('#sheet svg'),hv=d.querySelector('#pianoWrap svg');if(sh)svgDraw('sheet',sh);if(hv)svgDraw('harp',hv)}
  const list=curI&&curI.all?[...d.querySelectorAll('canvas')]:[d.getElementById('pianoCanvas')];
  list.forEach(pc=>{if(!pc||!pc.width)return;const r=pc.getBoundingClientRect();if(r.width<8||r.height<8||!pc.offsetParent)return;const cs=win.getComputedStyle(pc);if(cs.visibility==='hidden'||cs.opacity==='0')return;c.drawImage(pc,r.left*K,r.top*K,r.width*K,r.height*K)})}
